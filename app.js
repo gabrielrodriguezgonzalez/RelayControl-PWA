@@ -86,6 +86,166 @@
   let connecting = false, connected = false;
   const demo = () => !!state.settings.demoMode;
 
+  const KNOWN_SERVICES = [
+    SERVICE_UUID,
+    '0000ffe0-0000-1000-8000-00805f9b34fb',
+    '0000ffe5-0000-1000-8000-00805f9b34fb',
+    '0000ff00-0000-1000-8000-00805f9b34fb',
+    '0000fff0-0000-1000-8000-00805f9b34fb'
+  ];
+  const NAME_PREFIXES = ['ELK-BLEDOM', 'ELK', 'LEDnet', 'Triones', 'HappyLighting', 'LEDBLE', 'BLEDOM'];
+  const isUuid = v => /^(?:[0-9a-f]{4}|[0-9a-f]{8}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(String(v || '').trim());
+  const knownServices = () => [...new Set([state.settings.serviceUuid, ...KNOWN_SERVICES].filter(isUuid).map(v => String(v).toLowerCase()))];
+
+  function browserInfo() {
+    const ua = navigator.userAgent || '';
+    const iOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const android = /Android/i.test(ua);
+    const iosAlt = /Bluefy|WebBLE/i.test(ua);
+    const webview = /;\s*wv\)/i.test(ua) || /FBAN|FBAV|Instagram|Line\//i.test(ua) ||
+      (android && /Version\/[\d.]+/i.test(ua) && /Chrome\//i.test(ua));
+    const firefox = /Firefox|FxiOS/i.test(ua);
+    const brave = !!navigator.brave;
+    const samsung = /SamsungBrowser/i.test(ua);
+    const opera = /OPR\/|Opera/i.test(ua);
+    const edge = /Edg\//i.test(ua);
+    const chrome = /Chrome\//i.test(ua) && !edge && !opera && !samsung && !brave;
+    let name = 'Navegador no identificado';
+    if (iosAlt) name = 'Navegador Web Bluetooth (iOS)';
+    else if (webview) name = 'Navegador integrado / WebView';
+    else if (firefox) name = 'Firefox';
+    else if (brave) name = 'Brave';
+    else if (samsung) name = 'Samsung Internet';
+    else if (opera) name = 'Opera';
+    else if (edge) name = 'Microsoft Edge';
+    else if (chrome) name = 'Chrome / Chromium';
+    else if (/Safari/i.test(ua)) name = 'Safari';
+    return { ua, iOS, android, iosAlt, webview, firefox, brave, samsung, opera, edge, chrome, name };
+  }
+
+  function environmentInfo() {
+    const browser = browserInfo();
+    const secure = window.isSecureContext === true && location.protocol !== 'file:';
+    const api = !!navigator.bluetooth;
+    return { ...browser, secure, api };
+  }
+
+  function environmentHint(b, secure, api, adapter) {
+    let hint;
+    if (!secure) hint = 'Abre la app con <strong>https://</strong> o <strong>http://localhost</strong>. En HTTP normal y en <code>file://</code> el navegador desactiva Web Bluetooth. GitHub Pages, Netlify y Cloudflare Pages ya dan HTTPS.';
+    else if (b.webview) hint = 'Estás dentro de un navegador integrado (WebView), que no expone Web Bluetooth. Abre la URL en <strong>Chrome, Edge o Samsung Internet</strong>.';
+    else if (b.iOS && !b.iosAlt) hint = 'En iPhone/iPad, Safari y Chrome usan WebKit y no tienen Web Bluetooth. Usa <strong>Bluefy</strong> o <strong>WebBLE</strong>, o mejor un Android.';
+    else if (b.firefox) hint = 'Firefox no implementa Web Bluetooth. Usa <strong>Chrome o Edge</strong> en Android/escritorio.';
+    else if (!api) hint = 'Este navegador no expone <code>navigator.bluetooth</code>. Prueba con Chrome, Edge, Opera o Samsung Internet actualizados.';
+    else if (adapter === false) hint = 'No se detecta adaptador Bluetooth. Actívalo en los ajustes del sistema y concede <strong>Bluetooth / Dispositivos cercanos</strong> al navegador.';
+    else if (b.android) hint = 'Activa Bluetooth y Ubicación. En Android 12 o superior concede <strong>Dispositivos cercanos</strong> a Chrome si el sistema lo pide; en Android 11 o menor, concede <strong>Ubicación</strong>. Revisa también el candado del sitio → Permisos.';
+    else hint = 'En Linux, Chrome puede necesitar <code>chrome://flags/#enable-experimental-web-platform-features</code>. En Windows/macOS revisa que Bluetooth esté encendido y permite el acceso cuando el navegador lo pida.';
+    return hint + '<br><br><strong>Importante:</strong> el chip solo se anuncia si no está conectado a otra app o móvil. Cierra la app nativa, desconecta el chip de otros dispositivos y vuelve a intentarlo.';
+  }
+
+  function checkEnvironmentBanner() {
+    const bar = $('appBanner');
+    if (!bar) return;
+    bar.hidden = true;
+    bar.textContent = '';
+    const env = environmentInfo();
+    if (!env.secure) {
+      bar.append(document.createTextNode('Web Bluetooth está bloqueado: necesitas HTTPS o localhost. '));
+      const host = location.hostname;
+      const isIp = /^[\d.]+$/.test(host) || host.indexOf(':') !== -1;
+      if (location.protocol === 'http:' && !isIp && (location.port === '' || location.port === '80')) {
+        const a = document.createElement('a');
+        a.href = 'https://' + location.host + location.pathname + location.search;
+        a.textContent = 'Abrir en HTTPS';
+        bar.append(a);
+      } else if (location.protocol === 'file:') {
+        bar.append(document.createTextNode('No abras el archivo directamente; sirve la carpeta y usa http://localhost.'));
+      } else {
+        bar.append(document.createTextNode('Usa la URL HTTPS del hosting o ejecuta serve.sh y abre http://localhost:8080.'));
+      }
+    } else if (!env.api) {
+      if (env.webview) bar.append(document.createTextNode('Estás en un navegador integrado (WebView), que no soporta Web Bluetooth. Abre la URL en Chrome, Edge o Samsung Internet.'));
+      else if (env.iOS && !env.iosAlt) bar.append(document.createTextNode('En iPhone/iPad no existe Web Bluetooth (Safari y Chrome usan WebKit). Usa Bluefy o WebBLE, o un Android.'));
+      else if (env.firefox) bar.append(document.createTextNode('Firefox no implementa Web Bluetooth. Abre la app en Chrome o Edge.'));
+      else bar.append(document.createTextNode('Este navegador no soporta Web Bluetooth. Usa Chrome, Edge, Opera o Samsung Internet en Android, o Chrome/Edge en escritorio.'));
+    } else {
+      return;
+    }
+    bar.hidden = false;
+  }
+
+  async function updateEnvPanel() {
+    const list = $('envList');
+    if (!list) return;
+    const b = browserInfo();
+    const secure = window.isSecureContext === true && location.protocol !== 'file:';
+    const api = !!navigator.bluetooth;
+    let adapter = null;
+    let permission = '';
+    if (api) {
+      try { adapter = await navigator.bluetooth.getAvailability(); } catch (e) {}
+      try {
+        const p = await navigator.permissions.query({ name: 'bluetooth' });
+        permission = p.state;
+      } catch (e) {}
+    }
+    const rows = [
+      [secure ? 'ok' : 'err', secure ? 'Contexto seguro' : 'Contexto NO seguro',
+        secure ? (location.protocol === 'https:' ? 'HTTPS activo' : 'localhost / 127.0.0.1') : 'Web Bluetooth exige HTTPS o localhost (no sirve abrir el archivo directamente).'],
+      [api ? 'ok' : 'err', api ? 'Web Bluetooth disponible' : 'Web Bluetooth no disponible',
+        api ? 'La API del navegador está activa.' : 'Este navegador no soporta la API o la bloquea.'],
+      [adapter === false ? 'err' : adapter === true ? 'ok' : 'warn',
+        adapter === false ? 'Sin adaptador Bluetooth' : adapter === true ? 'Adaptador Bluetooth presente' : 'Adaptador: sin comprobar',
+        adapter === true ? 'Comprueba que el Bluetooth del móvil esté encendido.' : adapter === false ? 'Enciende Bluetooth en el sistema.' : 'No se pudo consultar la disponibilidad.']
+    ];
+    if (permission) rows.push([permission === 'denied' ? 'err' : 'ok', 'Permiso del sitio: ' + permission,
+      permission === 'denied' ? 'Restablécelo en el candado de la barra de direcciones.' : 'El navegador puede pedir confirmación al elegir el chip.']);
+    if (b.webview) rows.push(['err', 'Navegador integrado detectado', 'Abre la URL en Chrome/Edge/Samsung Internet, no dentro de otra app.']);
+    else if (b.iOS && !b.iosAlt) rows.push(['err', 'iOS sin Web Bluetooth', 'Safari/Chrome en iPhone usan WebKit. Usa Bluefy, WebBLE o un Android.']);
+    else if (b.firefox) rows.push(['err', 'Firefox sin Web Bluetooth', 'Usa Chrome/Edge.']);
+    else rows.push(['ok', b.name, 'Navegador identificado.']);
+
+    list.innerHTML = rows.map(([state, label, detail]) => {
+      const icon = state === 'ok' ? '✓' : state === 'warn' ? '!' : '×';
+      return `<li class="${state}"><span class="env-ico">${icon}</span><span><strong>${label}</strong><small>${detail}</small></span></li>`;
+    }).join('');
+
+    const bad = rows.filter(r => r[0] === 'err').length;
+    const summary = $('envSummary');
+    summary.textContent = bad ? bad + (bad === 1 ? ' problema' : ' problemas') : 'Todo listo';
+    summary.className = 'env-badge ' + (bad ? 'err' : 'ok');
+    $('envHint').innerHTML = environmentHint(b, secure, api, adapter);
+  }
+
+  async function writableCharacteristic(service, preferredUuid) {
+    let ch = null;
+    if (preferredUuid) {
+      try { ch = await service.getCharacteristic(preferredUuid); } catch (e) {}
+    }
+    if (ch && (ch.properties.write || ch.properties.writeWithoutResponse)) return ch;
+    let chars = [];
+    try { chars = await service.getCharacteristics(); } catch (e) {}
+    return chars.find(c => c.properties.writeWithoutResponse) || chars.find(c => c.properties.write) || null;
+  }
+
+  async function findRememberedDevice() {
+    if (!navigator.bluetooth || typeof navigator.bluetooth.getDevices !== 'function') return null;
+    try {
+      const list = await navigator.bluetooth.getDevices();
+      const s = state.settings;
+      return list.find(d => s.lastId && d.id === s.lastId) ||
+        list.find(d => s.lastName && d.name === s.lastName) || null;
+    } catch (e) { return null; }
+  }
+
+  function connectionOptions(mode) {
+    const optionalServices = knownServices();
+    if (mode === 'all') return { acceptAllDevices: true, optionalServices };
+    const filters = NAME_PREFIXES.map(namePrefix => ({ namePrefix }));
+    optionalServices.forEach(services => filters.push({ services: [services] }));
+    return { filters, optionalServices };
+  }
+
   function setStatus(kind, text) {
     const dot = $('statusDot');
     dot.className = 'status-dot' + (kind === 'connected' || kind === 'demo' ? ' on' : kind === 'connecting' ? ' wait' : kind === 'error' ? ' err' : '');
@@ -130,44 +290,110 @@
     } catch (e) { toast('Error al escribir: ' + (e.message || e)); return false; }
   }
 
-  async function connectChip(useExactName) {
+  async function startSession(dev) {
+    device = dev;
+    server = await device.gatt.connect();
+    await wait(600);
+
+    let service = null, ch = null, usedService = '', lastError = null;
+    const services = [...new Set([state.settings.serviceUuid, ...KNOWN_SERVICES].filter(isUuid))];
+    for (const uuid of services) {
+      try {
+        const svc = await server.getPrimaryService(uuid);
+        const found = await writableCharacteristic(svc, state.settings.writeUuid);
+        if (found) { service = svc; ch = found; usedService = uuid; break; }
+      } catch (e) { lastError = lastError || e; }
+    }
+    if (!ch) {
+      try {
+        const all = await server.getPrimaryServices();
+        for (const svc of all) {
+          const found = await writableCharacteristic(svc, '');
+          if (found) { service = svc; ch = found; usedService = svc.uuid; break; }
+        }
+      } catch (e) { lastError = lastError || e; }
+    }
+    if (!ch) {
+      throw lastError || new Error('No se encontró una característica de escritura. Revisa los UUID en Ajustes.');
+    }
+
+    characteristic = ch;
+    const s = state.settings;
+    const changed = usedService && String(usedService).toLowerCase() !== String(s.serviceUuid).toLowerCase();
+    if (changed) {
+      s.serviceUuid = usedService;
+      if (ch.uuid) s.writeUuid = ch.uuid;
+    }
+    try { if (server.requestMtu) await server.requestMtu(63); } catch (e) {}
+    s.lastId = device.id; s.lastName = device.name || s.lastName; save();
+
+    connected = true; connecting = false;
+    device.addEventListener('gattserverdisconnected', () => {
+      connected = false; connecting = false; characteristic = null;
+      setStatus('disconnected', 'Desconectado');
+      stopVoice(true);
+      render();
+    });
+    setStatus('connected', 'Conectado a ' + (device.name || 'chip'));
+    lastEvent = 'Conectado a ' + (device.name || device.id);
+    const p = powerFrame(true); if (p) await writeFrame(p);
+    await wait(200);
+    const rgb = rgbFrame(...state.channels); if (rgb) await writeFrame(rgb);
+    lastEvent = 'Chip encendido y canales sincronizados';
+    if (s.voiceAutoListen) startVoice(true);
+    render();
+    if (changed) toast('Servicio BLE detectado: ' + usedService);
+    toast('Conectado: ' + (device.name || 'chip'));
+  }
+
+  function connectError(e) {
+    const name = e && e.name;
+    let msg = (e && e.message) || String(e);
+    if (name === 'NotFoundError') msg = 'No se seleccionó ningún chip o ninguno coincidió con el filtro. Prueba «Ver todos».';
+    else if (name === 'SecurityError') msg = 'Bluetooth bloqueado en este origen. Usa HTTPS/localhost y permite Bluetooth para el sitio.';
+    else if (name === 'NotAllowedError') msg = 'Permiso Bluetooth denegado. Revisa el candado del sitio y los permisos del navegador.';
+    else if (name === 'NetworkError') msg = 'No se pudo conectar: el chip está apagado, lejos o conectado a otra app.';
+    else if (name === 'InvalidStateError') msg = 'El Bluetooth del móvil está apagado. Actívalo y reintenta.';
+    else if (name === 'NotSupportedError') msg = 'El chip no expone GATT o el navegador no lo soporta.';
+    else if (name === 'TypeError') msg = 'Opciones de Bluetooth no válidas. Revisa los UUID en Ajustes.';
+    setStatus('error', 'Error: ' + msg);
+    toast('No se pudo conectar: ' + msg);
+    render();
+    updateEnvPanel();
+  }
+
+  async function connectChip(mode) {
+    mode = mode || 'filtered';
     if (connecting || connected) return;
     if (demo()) { connected = true; setStatus('demo', 'Modo demo (sin chip)'); render(); return; }
-    if (!navigator.bluetooth) { toast('Web Bluetooth no disponible: usa Chrome/Edge sobre HTTPS o localhost'); return; }
+    const env = environmentInfo();
+    if (!env.api || !env.secure) {
+      $('connectOverlay').hidden = false;
+      updateEnvPanel();
+      const msg = !env.secure
+        ? 'Web Bluetooth necesita HTTPS o localhost, no HTTP ni file://'
+        : 'Este navegador no soporta Web Bluetooth. Usa Chrome/Edge en Android';
+      setStatus('error', msg);
+      toast(msg);
+      return;
+    }
     connecting = true;
     setStatus('connecting', 'Conectando…');
     try {
-      const s = state.settings;
-      const opts = useExactName && s.lastName
-        ? { filters:[{ name: s.lastName }], optionalServices:[s.serviceUuid] }
-        : { filters:[{ namePrefix:'ELK-BLEDOM' }], optionalServices:[s.serviceUuid] };
-      device = await navigator.bluetooth.requestDevice(opts);
-      server = await device.gatt.connect();
-      await wait(1000);
-      const service = await server.getPrimaryService(s.serviceUuid);
-      characteristic = await service.getCharacteristic(s.writeUuid);
-      try { if (server.requestMtu) await server.requestMtu(63); } catch (e) {}
-      s.lastId = device.id; s.lastName = device.name || s.lastName; save();
-      connected = true; connecting = false;
-      device.addEventListener('gattserverdisconnected', () => {
-        connected = false; characteristic = null;
-        setStatus('disconnected', 'Desconectado');
-        stopVoice(true);
-        render();
-      });
-      setStatus('connected', 'Conectado a ' + (device.name || 'chip'));
-      const p = powerFrame(true); if (p) await writeFrame(p);
-      await wait(200);
-      const rgb = rgbFrame(...state.channels); if (rgb) await writeFrame(rgb);
-      lastEvent = 'Chip encendido y canales sincronizados'; renderLog();
-      if (state.settings.voiceAutoListen) startVoice(true);
-      render(); toast('Conectado: ' + (device.name || 'chip'));
+      let dev = mode === 'last' ? await findRememberedDevice() : null;
+      if (!dev && mode === 'last') {
+        if (!state.settings.lastName) throw new Error('No hay un chip guardado. Usa «Buscar chip» o «Ver todos».');
+        dev = await navigator.bluetooth.requestDevice({
+          filters: [{ name: state.settings.lastName }],
+          optionalServices: knownServices()
+        });
+      } else if (!dev) {
+        dev = await navigator.bluetooth.requestDevice(connectionOptions(mode));
+      }
+      await startSession(dev);
     } catch (e) {
       connecting = false;
-      const msg = e && e.name === 'NotFoundError' ? 'No se seleccionó ningún chip' : (e.message || String(e));
-      setStatus('error', 'Error: ' + msg);
-      toast('No se pudo conectar: ' + msg);
-      render();
+      connectError(e);
     }
   }
 
@@ -546,7 +772,7 @@
     $('dropdown').addEventListener('click', e => {
       const btn = e.target.closest('button[data-action]'); if (!btn) return;
       const a = btn.dataset.action; $('dropdown').hidden = true;
-      if (a === 'connect') $('connectOverlay').hidden = false;
+      if (a === 'connect') { $('connectOverlay').hidden = false; updateEnvPanel(); }
       if (a === 'edit') { editing = !editing; render(); toast(editing ? 'Modo edición activado' : 'Modo edición desactivado'); }
       if (a === 'voice') showScreen('voice');
       if (a === 'schedules') showScreen('schedules');
@@ -554,8 +780,10 @@
     });
     document.querySelectorAll('.bottomnav button').forEach(b => b.onclick = () => showScreen(b.dataset.nav));
 
-    $('scanBtn').onclick = () => connectChip(false);
-    $('reconnectBtn').onclick = () => { if (state.settings.demoMode) connectChip(true); else connectChip(true); };
+    $('scanBtn').onclick = () => connectChip('filtered');
+    $('scanAllBtn').onclick = () => connectChip('all');
+    $('reconnectBtn').onclick = () => connectChip('last');
+    $('envRefreshBtn').onclick = () => updateEnvPanel();
     $('closeConnectBtn').onclick = () => $('connectOverlay').hidden = true;
 
     $('editorBack').onclick = () => $('editorOverlay').hidden = true;
@@ -586,7 +814,16 @@
     $('resetBtn').onclick = () => { if (confirm('¿Restablecer botones, horarios y ajustes?')) { localStorage.removeItem(KEY); location.reload(); } };
 
     if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-      navigator.serviceWorker.register('sw.js').catch(() => {});
+      const hadController = !!navigator.serviceWorker.controller;
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || refreshing) return;
+        refreshing = true;
+        location.reload();
+      });
+      navigator.serviceWorker.register('sw.js')
+        .then(reg => reg.update && reg.update())
+        .catch(() => {});
     }
   }
 
@@ -594,6 +831,12 @@
   bind();
   decorateIcons();
   render();
-  if (state.settings.lastName) setStatus('disconnected', 'Último chip: ' + state.settings.lastName + ' · toca Conectar');
+  checkEnvironmentBanner();
+  const env = environmentInfo();
+  if (!env.secure) setStatus('error', 'Bluetooth requiere HTTPS o localhost');
+  else if (!env.api && env.webview) setStatus('error', 'Abre en Chrome o Edge (WebView sin Bluetooth)');
+  else if (!env.api && env.iOS && !env.iosAlt) setStatus('error', 'iPhone/iPad sin Bluetooth: usa Bluefy');
+  else if (!env.api) setStatus('error', 'Web Bluetooth no disponible en este navegador');
+  else if (state.settings.lastName) setStatus('disconnected', 'Último chip: ' + state.settings.lastName + ' · toca Conectar');
   else setStatus('disconnected', 'Sin conectar');
 })();

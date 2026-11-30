@@ -1,10 +1,13 @@
 {
+  "id": "./",
   "name": "Relé Control — ELK-BLEDOM",
   "short_name": "Relé Control",
   "description": "Controla los 3 canales del chip ELK-BLEDOM como relés: botones editables, voz y horarios.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "prefer_related_applications": false,
   "orientation": "portrait",
   "background_color": "#1F1D26",
   "theme_color": "#1F1D26",

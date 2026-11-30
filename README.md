@@ -14,6 +14,24 @@ Versión web progresiva del controlador del chip **ALS_009 / ELK-BLEDOM** (3 can
 | `icon.svg`, `icon-192.png`, `icon-512.png` | Iconos de la app |
 | `serve.sh` | Servidor local para probar en el móvil |
 
+## Requisitos y permisos (importante)
+
+Web Bluetooth **necesita un contexto seguro** (HTTPS o `localhost`) y un navegador compatible. No funciona abriendo `file://` ni por `http://` desde una IP de la red local.
+
+| Entorno | Soporte | Qué hacer |
+|---|---|---|
+| Chrome / Edge / Opera / Samsung Internet en Android | ✅ | Activa **Bluetooth** y **Ubicación**. En Android 12+ concede **Dispositivos cercanos** al navegador si el sistema lo pide; en Android 11 o menor, **Ubicación**. Revisa candado del sitio → Permisos. |
+| Chrome / Edge en Windows, macOS, ChromeOS | ✅ | Activa Bluetooth y acepta el aviso del navegador. |
+| Chrome en Linux | ⚠️ | Puede requerir `chrome://flags/#enable-experimental-web-platform-features`. |
+| Safari y Chrome en iPhone/iPad | ❌ | WebKit no implementa Web Bluetooth. Usa **Bluefy** o **WebBLE**, o un Android. |
+| Firefox | ❌ | No implementa Web Bluetooth. Usa Chrome/Edge. |
+| Brave | ⚠️ | Puede bloquearlo por privacidad; permite Bluetooth para el sitio o usa Chrome. |
+| Navegador integrado / WebView (Instagram, Facebook, apps…) | ❌ | Abre la URL en Chrome/Edge/Samsung Internet. |
+
+La app incluye un **diagnóstico de compatibilidad** dentro de **Bluetooth / Conectar** que comprueba HTTPS, API, adaptador y navegador, y explica qué falta en cada caso.
+
+Si el selector aparece vacío: pulsa **Ver todos** (algunos clones no se llaman `ELK-BLEDOM` o no anuncian nombre), comprueba que el chip no esté conectado a la app nativa u otro móvil (un BLE solo se anuncia a un central a la vez) y reinicia el Bluetooth del teléfono. Para descartar el navegador, abre `chrome://bluetooth-internals` → **Devices** → **Start scan**: si el chip tampoco aparece ahí, el problema es del sistema, la antena o el propio chip.
+
 ## Cómo usarla en el móvil
 
 Web Bluetooth **necesita un contexto seguro** (HTTPS o `localhost`). No funciona abriendo `file://`.
@@ -31,6 +49,8 @@ Copia toda la carpeta a GitHub Pages, Netlify, Cloudflare Pages, etc. (HTTPS gra
 
 ## Funciones
 
+- **Conexión BLE robusta**: busca por varios nombres conocidos y por servicio, tiene **Ver todos** para clones sin nombre, reconecta el último dispositivo recordado y detecta automáticamente el servicio/característica de escritura.
+- **Diagnóstico de permisos** por navegador y entorno (HTTPS, Web Bluetooth, adaptador, iOS/Firefox/WebView…).
 - **3 salidas R/G/B** con `FF = ON`, `00 = OFF`.
 - Tramas:
   - Color: `7E 07 05 03 RR GG BB 10 EF`

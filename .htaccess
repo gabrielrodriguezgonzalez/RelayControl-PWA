@@ -1,4 +1,27 @@
 # InfinityFree / Apache - PWA Relé Control
+AddDefaultCharset UTF-8
 AddType application/manifest+json .webmanifest
 AddType application/javascript .js
 AddType image/svg+xml .svg
+
+# Permisos que necesita la app: Bluetooth (Web Bluetooth) y micrófono (voz).
+# Si el hosting no tiene mod_headers, estas líneas se ignoran sin romper la web.
+<IfModule mod_headers.c>
+  Header always set Permissions-Policy "bluetooth=(self), microphone=(self)"
+  Header always set Feature-Policy "bluetooth 'self'; microphone 'self'"
+  <FilesMatch "sw\.js$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "manifest\.webmanifest$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+
+# HTTPS: Web Bluetooth NO funciona por HTTP (salvo localhost).
+# Activa el certificado SSL en el hosting y descomenta para forzar HTTPS:
+# <IfModule mod_rewrite.c>
+#   RewriteEngine On
+#   RewriteCond %{HTTPS} !=on
+#   RewriteCond %{HTTP_HOST} !^localhost [NC]
+#   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+# </IfModule>

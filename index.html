@@ -5,10 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1F1D26">
   <meta name="description" content="Panel de control para el chip ELK-BLEDOM de 3 canales como relés.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
   <title>Relé Control</title>
 </head>
 <body>
@@ -39,6 +42,8 @@
         </div>
       </div>
     </header>
+
+    <div class="app-banner" id="appBanner" hidden></div>
 
     <!-- Panel -->
     <main class="screen" id="screen-panel">
@@ -129,12 +134,24 @@
     <div class="dialog">
       <h2>Conectar chip Bluetooth</h2>
       <p class="muted" id="connectStatus">Estado: sin conectar</p>
+
+      <div class="envbox" id="envBox">
+        <div class="env-head">
+          <strong>Compatibilidad Bluetooth</strong>
+          <span class="env-badge" id="envSummary">Comprobando…</span>
+        </div>
+        <ul class="env-list" id="envList"></ul>
+        <div class="env-hint" id="envHint"></div>
+        <button class="btn small" id="envRefreshBtn" type="button">Comprobar de nuevo</button>
+      </div>
+
       <div class="row gap">
         <button class="btn primary" id="scanBtn">Buscar chip</button>
-        <button class="btn" id="reconnectBtn">Reconectar último</button>
+        <button class="btn" id="scanAllBtn">Ver todos</button>
       </div>
+      <button class="btn block" id="reconnectBtn">Reconectar último</button>
       <div class="list" id="deviceList"></div>
-      <p class="muted small">En Web Bluetooth el navegador muestra su propio selector; elige <strong>ELK-BLEDOM</strong>. Necesita HTTPS o localhost y un toque del usuario.</p>
+      <p class="muted small">El navegador abre su propio selector. Si no ves el chip con «Buscar chip», pulsa <strong>Ver todos</strong> (algunos clones no se llaman ELK-BLEDOM o no anuncian nombre). Necesita HTTPS o localhost, Bluetooth encendido y un toque del usuario.</p>
       <button class="btn block" id="closeConnectBtn">Cerrar</button>
     </div>
   </div>
@@ -199,6 +216,6 @@
 
   <div class="toast" id="toast" hidden></div>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
