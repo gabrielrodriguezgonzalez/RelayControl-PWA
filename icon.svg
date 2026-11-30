@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#52595F"/>
+      <stop offset="0.55" stop-color="#3A4046"/>
+      <stop offset="1" stop-color="#252A2F"/>
+    </linearGradient>
+    <linearGradient id="house" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E8EBED"/>
+    </linearGradient>
+    <linearGradient id="orange" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#FFD0A0"/>
+      <stop offset="0.5" stop-color="#FFB370"/>
+      <stop offset="1" stop-color="#FF9B4D"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#FFB26B" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#FFB26B" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blur" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="20"/>
+    </filter>
+    <mask id="hole">
+      <rect x="0" y="0" width="1024" height="1024" fill="#FFFFFF"/>
+      <circle cx="512" cy="592" r="152" fill="#000000"/>
+    </mask>
+    <path id="houseShape" d="M512 226 L830 486 L762 486 L762 782 Q762 804 740 804 L284 804 Q262 804 262 782 L262 486 L194 486 Z"/>
+  </defs>
+
+  <!-- Fondo: azulejo gris redondeado -->
+  <rect x="0" y="0" width="1024" height="1024" rx="232" fill="url(#bg)"/>
+  <rect x="7" y="7" width="1010" height="1010" rx="226" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="5"/>
+
+  <!-- Resplandor naranja suave -->
+  <circle cx="512" cy="592" r="320" fill="url(#glow)"/>
+
+  <!-- Sombra de la casa -->
+  <use href="#houseShape" transform="translate(0 26)" fill="#000000" opacity="0.28" filter="url(#blur)" mask="url(#hole)"/>
+
+  <!-- Casa blanca con recorte circular central -->
+  <use href="#houseShape" fill="url(#house)" mask="url(#hole)"/>
+
+  <!-- Botón de encendido naranja claro -->
+  <circle cx="512" cy="592" r="152" fill="url(#orange)"/>
+  <circle cx="512" cy="592" r="152" fill="none" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="6"/>
+  <path d="M 457 537 A 78 78 0 1 0 567 537" fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round"/>
+  <path d="M 512 478 L 512 556" fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round"/>
+
+  <!-- Detalle: pequeños puntos de control -->
+  <circle cx="330" cy="700" r="13" fill="#FFB26B"/>
+  <circle cx="694" cy="700" r="13" fill="#FFB26B"/>
+</svg>

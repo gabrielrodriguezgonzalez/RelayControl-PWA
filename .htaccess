@@ -1,0 +1,4 @@
+# InfinityFree / Apache - PWA Relé Control
+AddType application/manifest+json .webmanifest
+AddType application/javascript .js
+AddType image/svg+xml .svg

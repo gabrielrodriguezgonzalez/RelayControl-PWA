@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F1D26">
+  <meta name="description" content="Panel de control para el chip ELK-BLEDOM de 3 canales como relés.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css?v=3">
+  <title>Relé Control</title>
+</head>
+<body>
+  <div id="app">
+    <!-- Barra superior -->
+    <header class="topbar">
+      <div class="topbar-title">
+        <strong>Relé Control</strong>
+        <div class="status-line">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">Sin conectar</span>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button class="icon-btn" id="menuBtn" aria-label="Más opciones" aria-expanded="false">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+        </button>
+        <div class="dropdown" id="dropdown" hidden>
+          <button data-action="connect">
+            <span class="mi">bluetooth</span> Bluetooth / Conectar
+          </button>
+          <button data-action="edit">
+            <span class="mi" id="editMenuIcon">edit</span> <span id="editMenuLabel">Editar botones</span>
+          </button>
+          <button data-action="voice"><span class="mi">mic</span> Comandos de voz</button>
+          <button data-action="schedules"><span class="mi">schedule</span> Horarios</button>
+          <button data-action="settings"><span class="mi">settings</span> Ajustes</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Panel -->
+    <main class="screen" id="screen-panel">
+      <div class="section-head">
+        <span id="outputCount">3 salidas</span>
+        <span class="hint" id="editHint" hidden>Toca un botón para editarlo o usa «Añadir salida».</span>
+      </div>
+      <div class="grid" id="buttonGrid"></div>
+    </main>
+
+    <!-- Voz -->
+    <main class="screen" id="screen-voice" hidden>
+      <div class="card wide">
+        <h2>Comandos de voz</h2>
+        <p class="muted">Di frases como <em>「encender luz del cuarto 1」</em>, <em>「apagar ventilador」</em> o <em>「apagar todo」</em>. Cada botón usa su alias de voz.</p>
+        <div class="voice-visual">
+          <button class="mic-btn" id="micBtn" aria-label="Escuchar">
+            <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>
+          </button>
+          <div class="voice-info">
+            <strong id="voiceState">Micrófono detenido</strong>
+            <span class="muted" id="voicePartial">—</span>
+          </div>
+        </div>
+        <label class="field"><span>Probar frase escrita</span>
+          <div class="row">
+            <input id="voiceInput" type="text" placeholder="encender luz del cuarto 1" autocomplete="off">
+            <button class="btn primary" id="voiceTestBtn">Probar</button>
+          </div>
+        </label>
+        <div class="result-box">
+          <div><span class="muted">Última frase:</span> <span id="voiceLastText">—</span></div>
+          <div><span class="muted">Equipo detectado:</span> <strong id="voiceLastMatch">—</strong></div>
+        </div>
+        <label class="switch-row">
+          <span><strong>Escucha continua</strong><small>Se activa al conectar el chip (si el navegador lo permite)</small></span>
+          <input type="checkbox" id="voiceAutoListen">
+        </label>
+      </div>
+    </main>
+
+    <!-- Horarios -->
+    <main class="screen" id="screen-schedules" hidden>
+      <div class="section-head"><span>Horarios guardados</span><button class="btn primary small" id="addScheduleBtn">+ Nuevo horario</button></div>
+      <div class="list" id="scheduleList"></div>
+      <p class="muted small">El chip no tiene reloj: la PWA comprueba los horarios cada 10 s mientras esté abierta.</p>
+    </main>
+
+    <!-- Ajustes -->
+    <main class="screen" id="screen-settings" hidden>
+      <div class="card wide">
+        <h2>Ajustes</h2>
+        <label class="field"><span>Protocolo</span>
+          <select id="driverSel">
+            <option value="LOTUS_7E">Lotus Lantern / ELK (7E…EF)</option>
+            <option value="TRIONES_56">HappyLighting / Triones (56…AA)</option>
+            <option value="RAW">Comandos personalizados (RAW)</option>
+          </select>
+        </label>
+        <label class="field"><span>Servicio BLE (UUID)</span><input id="serviceUuid" type="text"></label>
+        <label class="field"><span>Característica de escritura (UUID)</span><input id="writeUuid" type="text"></label>
+        <label class="switch-row"><span><strong>Modo demo</strong><small>Prueba la interfaz sin chip</small></span><input type="checkbox" id="demoMode"></label>
+        <label class="switch-row"><span><strong>Auto-conectar</strong><small>Reconecta el último chip al abrir</small></span><input type="checkbox" id="autoConnect"></label>
+        <label class="switch-row"><span><strong>Escucha de voz continua</strong><small>Requiere permiso de micrófono</small></span><input type="checkbox" id="voiceAutoListenSettings"></label>
+        <div class="row gap">
+          <button class="btn" id="forgetBtn">Olvidar chip</button>
+          <button class="btn danger" id="resetBtn">Restablecer todo</button>
+        </div>
+        <div class="logbox">
+          <div><span class="muted">Último evento:</span> <span id="lastEvent">Listo para empezar</span></div>
+          <div><span class="muted">Última trama:</span> <code id="lastFrame">—</code></div>
+        </div>
+        <p class="muted small">Los horarios, botones y ajustes se guardan en este dispositivo (localStorage). Para instalar la PWA usa el menú del navegador → «Añadir a pantalla de inicio».</p>
+      </div>
+    </main>
+
+    <!-- Navegación inferior -->
+    <nav class="bottomnav">
+      <button data-nav="panel" class="active"><span class="mi">home</span>Panel</button>
+      <button data-nav="voice"><span class="mi">mic</span>Voz</button>
+      <button data-nav="schedules"><span class="mi">schedule</span>Horarios</button>
+      <button data-nav="settings"><span class="mi">settings</span>Ajustes</button>
+    </nav>
+  </div>
+
+  <!-- Diálogo conectar -->
+  <div class="overlay" id="connectOverlay" hidden>
+    <div class="dialog">
+      <h2>Conectar chip Bluetooth</h2>
+      <p class="muted" id="connectStatus">Estado: sin conectar</p>
+      <div class="row gap">
+        <button class="btn primary" id="scanBtn">Buscar chip</button>
+        <button class="btn" id="reconnectBtn">Reconectar último</button>
+      </div>
+      <div class="list" id="deviceList"></div>
+      <p class="muted small">En Web Bluetooth el navegador muestra su propio selector; elige <strong>ELK-BLEDOM</strong>. Necesita HTTPS o localhost y un toque del usuario.</p>
+      <button class="btn block" id="closeConnectBtn">Cerrar</button>
+    </div>
+  </div>
+
+  <!-- Editor de botón (pantalla completa) -->
+  <div class="overlay fullscreen" id="editorOverlay" hidden>
+    <div class="editor">
+      <header class="editor-head">
+        <button class="icon-btn" id="editorBack"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <strong id="editorTitle">Editar salida</strong>
+        <button class="btn primary small" id="editorSave">Guardar</button>
+      </header>
+      <div class="editor-body">
+        <h3>Identificación</h3>
+        <label class="field"><span>Nombre</span><input id="edName" type="text"></label>
+        <label class="field"><span>Alias de voz (cómo lo dirás)</span><input id="edVoice" type="text" placeholder="luz del cuarto 1"></label>
+
+        <h3>Apariencia</h3>
+        <div class="icon-picker" id="iconPicker"></div>
+        <label class="field"><span>Color</span><input id="edColor" type="color"></label>
+        <div class="field"><span>Forma</span>
+          <div class="chips" id="shapePicker">
+            <button data-v="CIRCLE">Círculo</button><button data-v="ROUNDED">Redondeado</button><button data-v="SQUARE">Cuadrado</button>
+          </div>
+        </div>
+
+        <h3>Eléctrico</h3>
+        <label class="field"><span>Canal</span>
+          <select id="edChannel"><option value="0">Rojo (R)</option><option value="1">Verde (G)</option><option value="2">Azul (B)</option></select>
+        </label>
+        <div class="field"><span>Modo</span>
+          <div class="chips" id="modePicker"><button data-v="LATCH">Retener</button><button data-v="PULSE">Pulso</button></div>
+        </div>
+        <label class="field"><span>Duración del pulso (ms)</span><input id="edPulse" type="number" min="50" step="50"></label>
+        <label class="field"><span>Apagado automático (segundos, 0 = desactivado)</span><input id="edAutoOff" type="number" min="0" step="10"></label>
+        <h3>Comandos RAW <small class="muted">(solo si protocolo = personalizados)</small></h3>
+        <label class="field"><span>Encender</span><input id="edOnCmd" type="text"></label>
+        <label class="field"><span>Apagar</span><input id="edOffCmd" type="text"></label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Editor de horario -->
+  <div class="overlay" id="scheduleOverlay" hidden>
+    <div class="dialog">
+      <h2 id="scheduleTitle">Nuevo horario</h2>
+      <label class="field"><span>Nombre</span><input id="schName" type="text"></label>
+      <div class="row gap">
+        <label class="field grow"><span>Hora</span><input id="schHour" type="number" min="0" max="23"></label>
+        <label class="field grow"><span>Minuto</span><input id="schMinute" type="number" min="0" max="59"></label>
+      </div>
+      <label class="field"><span>Canal</span><select id="schChannel"><option value="0">Rojo (R)</option><option value="1">Verde (G)</option><option value="2">Azul (B)</option></select></label>
+      <label class="field"><span>Acción</span><select id="schAction"><option value="ON">Encender</option><option value="OFF">Apagar</option></select></label>
+      <div class="field"><span>Días</span><div class="chips" id="schDays"></div></div>
+      <div class="row gap">
+        <button class="btn primary" id="schSave">Guardar</button>
+        <button class="btn danger" id="schDelete" hidden>Eliminar</button>
+        <button class="btn" id="schCancel">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="app.js?v=3"></script>
+</body>
+</html>
