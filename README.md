@@ -30,7 +30,13 @@ Web Bluetooth **necesita un contexto seguro** (HTTPS o `localhost`) y un navegad
 
 La app incluye un **diagnóstico de compatibilidad** dentro de **Bluetooth / Conectar** que comprueba HTTPS, API, adaptador y navegador, y explica qué falta en cada caso.
 
-Si el selector aparece vacío: pulsa **Ver todos** (algunos clones no se llaman `ELK-BLEDOM` o no anuncian nombre), comprueba que el chip no esté conectado a la app nativa u otro móvil (un BLE solo se anuncia a un central a la vez) y reinicia el Bluetooth del teléfono. Para descartar el navegador, abre `chrome://bluetooth-internals` → **Devices** → **Start scan**: si el chip tampoco aparece ahí, el problema es del sistema, la antena o el propio chip.
+Si el selector aparece vacío: pulsa **Ver todos (permiso)** (algunos clones no se llaman `ELK-BLEDOM` o no anuncian nombre), comprueba que el chip no esté conectado a la app nativa u otro móvil (un BLE solo se anuncia a un central a la vez) y reinicia el Bluetooth del teléfono. Para descartar el navegador, abre `chrome://bluetooth-internals` → **Devices** → **Start scan**: si el chip tampoco aparece ahí, el problema es del sistema, la antena o el propio chip.
+
+> **El chip conectado en los Ajustes de Bluetooth de Android no aparece en Web Bluetooth.** Pulsa «Olvidar»/«Desemparejar» en Android, cierra la app nativa y busca de nuevo. Web Bluetooth necesita que el chip esté anunciándose, no conectado al sistema.
+
+> `navigator.bluetooth.getAvailability()` puede devolver `false` en Android/Windows aunque el Bluetooth funcione (falso negativo). La PWA ya **no bloquea** la búsqueda por ese dato: pulsa **Buscar chip** o **Ver todos (permiso)** y Chrome pedirá el dispositivo. El permiso real de Bluetooth **es el selector de dispositivos**, no un diálogo separado.
+
+> Esta PWA es **BLE**. Los navegadores no permiten escanear Wi-Fi ni abrir sockets TCP; un módulo Wi-Fi requeriría una API HTTP/WebSocket propia.
 
 ## Cómo usarla en el móvil
 

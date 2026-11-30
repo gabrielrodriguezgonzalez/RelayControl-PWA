@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
   <title>Relé Control</title>
 </head>
 <body>
@@ -51,6 +51,16 @@
         <span id="outputCount">3 salidas</span>
         <span class="hint" id="editHint" hidden>Toca un botón para editarlo o usa «Añadir salida».</span>
       </div>
+      <section class="card wide quick-connect" id="quickConnectCard">
+        <div>
+          <strong>Conectar chip Bluetooth</strong>
+          <p class="muted small">Al pulsar, Chrome pedirá el permiso y mostrará los dispositivos cercanos. Si el chip está conectado en los Ajustes de Android o en la app nativa, desempareja/ciérrala primero.</p>
+        </div>
+        <div class="row gap">
+          <button class="btn primary" id="quickConnectBtn">Pedir permiso / conectar</button>
+          <button class="btn" id="quickDiagnoseBtn">Diagnóstico</button>
+        </div>
+      </section>
       <div class="grid" id="buttonGrid"></div>
     </main>
 
@@ -147,11 +157,12 @@
 
       <div class="row gap">
         <button class="btn primary" id="scanBtn">Buscar chip</button>
-        <button class="btn" id="scanAllBtn">Ver todos</button>
+        <button class="btn" id="scanAllBtn">Ver todos (permiso)</button>
       </div>
       <button class="btn block" id="reconnectBtn">Reconectar último</button>
       <div class="list" id="deviceList"></div>
-      <p class="muted small">El navegador abre su propio selector. Si no ves el chip con «Buscar chip», pulsa <strong>Ver todos</strong> (algunos clones no se llaman ELK-BLEDOM o no anuncian nombre). Necesita HTTPS o localhost, Bluetooth encendido y un toque del usuario.</p>
+      <p class="muted small"><strong>El primer permiso de Bluetooth es el selector de dispositivos de Chrome</strong>: no hay un diálogo aparte. Si no aparece, pulsa <strong>Ver todos (permiso)</strong>. Necesita HTTPS o localhost, Bluetooth encendido y un toque del usuario. Si el chip está emparejado en los Ajustes de Bluetooth de Android, pulsa «Olvidar» allí y desconéctalo de la app nativa.</p>
+      <p class="muted small">Esta PWA controla el chip por <strong>BLE (Web Bluetooth)</strong>. Los navegadores no permiten escanear ni conectarse a Wi-Fi directamente: un módulo Wi-Fi necesitaría una API HTTP/WebSocket propia.</p>
       <button class="btn block" id="closeConnectBtn">Cerrar</button>
     </div>
   </div>
@@ -216,6 +227,6 @@
 
   <div class="toast" id="toast" hidden></div>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

@@ -4,11 +4,13 @@ AddType application/manifest+json .webmanifest
 AddType application/javascript .js
 AddType image/svg+xml .svg
 
-# Permisos que necesita la app: Bluetooth (Web Bluetooth) y micrófono (voz).
+# Permisos que necesita la app: micrófono (voz).
+# NO se declara 'bluetooth' aquí: una política mal aplicada por el hosting hace
+# que getAvailability() devuelva false y Web Bluetooth parezca no disponible.
+# El permiso real de Bluetooth lo pide Chrome al elegir el dispositivo.
 # Si el hosting no tiene mod_headers, estas líneas se ignoran sin romper la web.
 <IfModule mod_headers.c>
-  Header always set Permissions-Policy "bluetooth=(self), microphone=(self)"
-  Header always set Feature-Policy "bluetooth 'self'; microphone 'self'"
+  Header always set Permissions-Policy "microphone=(self)"
   <FilesMatch "sw\.js$">
     Header set Cache-Control "no-cache, no-store, must-revalidate"
   </FilesMatch>

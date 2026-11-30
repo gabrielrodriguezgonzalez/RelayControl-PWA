@@ -1,12 +1,12 @@
 /* Service worker: cache offline de la PWA.
    Navegación network-first para que las actualizaciones lleguen al instante;
    recursos cache-first con actualización en segundo plano. */
-const CACHE = 'relay-control-v4';
+const CACHE = 'relay-control-v5';
 const FILES = [
   './',
   './index.html',
-  './styles.css?v=4',
-  './app.js?v=4',
+  './styles.css?v=5',
+  './app.js?v=5',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',

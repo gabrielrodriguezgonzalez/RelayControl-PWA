@@ -84,6 +84,7 @@
   /* ---------------- Bluetooth ---------------- */
   let device = null, server = null, characteristic = null;
   let connecting = false, connected = false;
+  let knownDevices = [];
   const demo = () => !!state.settings.demoMode;
 
   const KNOWN_SERVICES = [
@@ -127,20 +128,22 @@
     const browser = browserInfo();
     const secure = window.isSecureContext === true && location.protocol !== 'file:';
     const api = !!navigator.bluetooth;
-    return { ...browser, secure, api };
+    const framed = window.self !== window.top;
+    return { ...browser, secure, api, framed };
   }
 
   function environmentHint(b, secure, api, adapter) {
     let hint;
     if (!secure) hint = 'Abre la app con <strong>https://</strong> o <strong>http://localhost</strong>. En HTTP normal y en <code>file://</code> el navegador desactiva Web Bluetooth. GitHub Pages, Netlify y Cloudflare Pages ya dan HTTPS.';
+    else if (b.framed) hint = 'La app está dentro de un iframe. Algunos contenedores bloquean Bluetooth y el selector de dispositivos. Abre la URL directamente en Chrome/Edge.';
     else if (b.webview) hint = 'Estás dentro de un navegador integrado (WebView), que no expone Web Bluetooth. Abre la URL en <strong>Chrome, Edge o Samsung Internet</strong>.';
     else if (b.iOS && !b.iosAlt) hint = 'En iPhone/iPad, Safari y Chrome usan WebKit y no tienen Web Bluetooth. Usa <strong>Bluefy</strong> o <strong>WebBLE</strong>, o mejor un Android.';
     else if (b.firefox) hint = 'Firefox no implementa Web Bluetooth. Usa <strong>Chrome o Edge</strong> en Android/escritorio.';
     else if (!api) hint = 'Este navegador no expone <code>navigator.bluetooth</code>. Prueba con Chrome, Edge, Opera o Samsung Internet actualizados.';
-    else if (adapter === false) hint = 'No se detecta adaptador Bluetooth. Actívalo en los ajustes del sistema y concede <strong>Bluetooth / Dispositivos cercanos</strong> al navegador.';
-    else if (b.android) hint = 'Activa Bluetooth y Ubicación. En Android 12 o superior concede <strong>Dispositivos cercanos</strong> a Chrome si el sistema lo pide; en Android 11 o menor, concede <strong>Ubicación</strong>. Revisa también el candado del sitio → Permisos.';
+    else if (adapter === false) hint = 'El navegador no confirma el adaptador, pero en Android/Windows esto suele ser un <strong>falso negativo</strong>. No te fíes de ese dato: pulsa «Buscar chip» o «Ver todos» para comprobarlo de verdad. Si aun así falla, activa Bluetooth, concede <strong>Dispositivos cercanos</strong> a Chrome y desempareja el chip de los ajustes de Android.';
+    else if (b.android) hint = 'Activa Bluetooth y Ubicación. En Android 12 o superior concede <strong>Dispositivos cercanos</strong> a Chrome si el sistema lo pide; en Android 11 o menor, <strong>Ubicación</strong>. Revisa también el candado del sitio → Permisos.';
     else hint = 'En Linux, Chrome puede necesitar <code>chrome://flags/#enable-experimental-web-platform-features</code>. En Windows/macOS revisa que Bluetooth esté encendido y permite el acceso cuando el navegador lo pida.';
-    return hint + '<br><br><strong>Importante:</strong> el chip solo se anuncia si no está conectado a otra app o móvil. Cierra la app nativa, desconecta el chip de otros dispositivos y vuelve a intentarlo.';
+    return hint + '<br><br><strong>Muy importante:</strong> si el chip está <strong>emparejado o conectado en los Ajustes de Bluetooth de Android</strong>, o conectado a la app nativa, no aparecerá en Web Bluetooth. Pulsa «Olvidar»/«Desemparejar» en Android, cierra la app nativa y vuelve a intentarlo. Un BLE solo se anuncia a un dispositivo a la vez.';
   }
 
   function checkEnvironmentBanner() {
@@ -180,27 +183,37 @@
     const b = browserInfo();
     const secure = window.isSecureContext === true && location.protocol !== 'file:';
     const api = !!navigator.bluetooth;
+    const framed = window.self !== window.top;
     let adapter = null;
-    let permission = '';
+    let btPermission = '';
+    let micPermission = '';
     if (api) {
       try { adapter = await navigator.bluetooth.getAvailability(); } catch (e) {}
       try {
         const p = await navigator.permissions.query({ name: 'bluetooth' });
-        permission = p.state;
+        btPermission = p.state;
       } catch (e) {}
     }
+    try {
+      const p = await navigator.permissions.query({ name: 'microphone' });
+      micPermission = p.state;
+    } catch (e) {}
+
     const rows = [
       [secure ? 'ok' : 'err', secure ? 'Contexto seguro' : 'Contexto NO seguro',
         secure ? (location.protocol === 'https:' ? 'HTTPS activo' : 'localhost / 127.0.0.1') : 'Web Bluetooth exige HTTPS o localhost (no sirve abrir el archivo directamente).'],
       [api ? 'ok' : 'err', api ? 'Web Bluetooth disponible' : 'Web Bluetooth no disponible',
-        api ? 'La API del navegador está activa.' : 'Este navegador no soporta la API o la bloquea.'],
-      [adapter === false ? 'err' : adapter === true ? 'ok' : 'warn',
-        adapter === false ? 'Sin adaptador Bluetooth' : adapter === true ? 'Adaptador Bluetooth presente' : 'Adaptador: sin comprobar',
-        adapter === true ? 'Comprueba que el Bluetooth del móvil esté encendido.' : adapter === false ? 'Enciende Bluetooth en el sistema.' : 'No se pudo consultar la disponibilidad.']
+        api ? 'La API del navegador está activa. El permiso real se pide al pulsar «Buscar chip» o «Ver todos».' : 'Este navegador no soporta la API o la bloquea.'],
+      [adapter === true ? 'ok' : 'warn',
+        adapter === true ? 'Adaptador Bluetooth presente' : 'Adaptador: dato no fiable',
+        adapter === true ? 'Comprueba que el Bluetooth del móvil esté encendido.' : 'Android y Windows pueden devolver un falso negativo aunque el Bluetooth funcione. Pulsa «Buscar chip» para comprobarlo de verdad.']
     ];
-    if (permission) rows.push([permission === 'denied' ? 'err' : 'ok', 'Permiso del sitio: ' + permission,
-      permission === 'denied' ? 'Restablécelo en el candado de la barra de direcciones.' : 'El navegador puede pedir confirmación al elegir el chip.']);
-    if (b.webview) rows.push(['err', 'Navegador integrado detectado', 'Abre la URL en Chrome/Edge/Samsung Internet, no dentro de otra app.']);
+    if (btPermission) rows.push([btPermission === 'denied' ? 'err' : 'ok', 'Permiso Bluetooth del sitio: ' + btPermission,
+      btPermission === 'denied' ? 'Restablécelo en el candado de la barra de direcciones → Permisos.' : 'Chrome pedirá elegir el dispositivo al buscar.']);
+    if (micPermission) rows.push([micPermission === 'denied' ? 'warn' : 'ok', 'Micrófono (solo voz): ' + micPermission,
+      micPermission === 'denied' ? 'La voz no funcionará hasta permitirlo; el Bluetooth no se ve afectado.' : 'Permiso de micrófono para los comandos de voz.']);
+    if (framed) rows.push(['err', 'Abierta dentro de un iframe', 'Abre la URL directamente en Chrome/Edge; algunos contenedores bloquean Bluetooth.']);
+    else if (b.webview) rows.push(['err', 'Navegador integrado detectado', 'Abre la URL en Chrome/Edge/Samsung Internet, no dentro de otra app.']);
     else if (b.iOS && !b.iosAlt) rows.push(['err', 'iOS sin Web Bluetooth', 'Safari/Chrome en iPhone usan WebKit. Usa Bluefy, WebBLE o un Android.']);
     else if (b.firefox) rows.push(['err', 'Firefox sin Web Bluetooth', 'Usa Chrome/Edge.']);
     else rows.push(['ok', b.name, 'Navegador identificado.']);
@@ -211,10 +224,17 @@
     }).join('');
 
     const bad = rows.filter(r => r[0] === 'err').length;
+    const warn = rows.filter(r => r[0] === 'warn').length;
     const summary = $('envSummary');
-    summary.textContent = bad ? bad + (bad === 1 ? ' problema' : ' problemas') : 'Todo listo';
-    summary.className = 'env-badge ' + (bad ? 'err' : 'ok');
+    summary.textContent = bad ? bad + (bad === 1 ? ' problema' : ' problemas') : warn ? 'Revisar' : 'Todo listo';
+    summary.className = 'env-badge ' + (bad ? 'err' : warn ? 'warn' : 'ok');
     $('envHint').innerHTML = environmentHint(b, secure, api, adapter);
+    refreshKnownDevices();
+  }
+
+  async function refreshKnownDevices() {
+    if (!navigator.bluetooth || typeof navigator.bluetooth.getDevices !== 'function') return;
+    try { knownDevices = await navigator.bluetooth.getDevices(); } catch (e) { knownDevices = []; }
   }
 
   async function writableCharacteristic(service, preferredUuid) {
@@ -228,14 +248,10 @@
     return chars.find(c => c.properties.writeWithoutResponse) || chars.find(c => c.properties.write) || null;
   }
 
-  async function findRememberedDevice() {
-    if (!navigator.bluetooth || typeof navigator.bluetooth.getDevices !== 'function') return null;
-    try {
-      const list = await navigator.bluetooth.getDevices();
-      const s = state.settings;
-      return list.find(d => s.lastId && d.id === s.lastId) ||
-        list.find(d => s.lastName && d.name === s.lastName) || null;
-    } catch (e) { return null; }
+  function findRememberedDevice() {
+    const s = state.settings;
+    return knownDevices.find(d => s.lastId && d.id === s.lastId) ||
+      knownDevices.find(d => s.lastName && d.name === s.lastName) || null;
   }
 
   function connectionOptions(mode) {
@@ -349,14 +365,15 @@
   function connectError(e) {
     const name = e && e.name;
     let msg = (e && e.message) || String(e);
-    if (name === 'NotFoundError') msg = 'No se seleccionó ningún chip o ninguno coincidió con el filtro. Prueba «Ver todos».';
-    else if (name === 'SecurityError') msg = 'Bluetooth bloqueado en este origen. Usa HTTPS/localhost y permite Bluetooth para el sitio.';
-    else if (name === 'NotAllowedError') msg = 'Permiso Bluetooth denegado. Revisa el candado del sitio y los permisos del navegador.';
+    if (name === 'NotFoundError') msg = 'No se seleccionó ningún chip o ninguno coincidió. Prueba «Ver todos (permiso)»; si está emparejado en Android, pulsa «Olvidar» y desconéctalo de la app nativa.';
+    else if (name === 'SecurityError') msg = 'Bluetooth bloqueado por este origen o por un iframe. Abre la app directamente en Chrome/Edge con HTTPS o localhost.';
+    else if (name === 'NotAllowedError') msg = 'Permiso Bluetooth denegado o falta el toque del usuario. Pulsa «Buscar chip» de nuevo y permite el dispositivo en el selector.';
     else if (name === 'NetworkError') msg = 'No se pudo conectar: el chip está apagado, lejos o conectado a otra app.';
-    else if (name === 'InvalidStateError') msg = 'El Bluetooth del móvil está apagado. Actívalo y reintenta.';
+    else if (name === 'InvalidStateError') msg = 'Bluetooth no disponible. Enciéndelo, concede «Dispositivos cercanos» a Chrome y desempareja el chip de Android.';
     else if (name === 'NotSupportedError') msg = 'El chip no expone GATT o el navegador no lo soporta.';
     else if (name === 'TypeError') msg = 'Opciones de Bluetooth no válidas. Revisa los UUID en Ajustes.';
     setStatus('error', 'Error: ' + msg);
+    lastEvent = 'Error Bluetooth: ' + msg;
     toast('No se pudo conectar: ' + msg);
     render();
     updateEnvPanel();
@@ -380,7 +397,7 @@
     connecting = true;
     setStatus('connecting', 'Conectando…');
     try {
-      let dev = mode === 'last' ? await findRememberedDevice() : null;
+      let dev = mode === 'last' ? findRememberedDevice() : null;
       if (!dev && mode === 'last') {
         if (!state.settings.lastName) throw new Error('No hay un chip guardado. Usa «Buscar chip» o «Ver todos».');
         dev = await navigator.bluetooth.requestDevice({
@@ -505,6 +522,8 @@
     }
     $('outputCount').textContent = state.buttons.length + ' salidas';
     $('editHint').hidden = !editing;
+    const qc = $('quickConnectCard');
+    if (qc) qc.hidden = connected || demo();
     $('editMenuLabel').textContent = editing ? 'Terminar edición' : 'Editar botones';
     $('editMenuIcon').innerHTML = svg(editing ? 'check' : 'edit');
     renderSchedules();
@@ -780,6 +799,8 @@
     });
     document.querySelectorAll('.bottomnav button').forEach(b => b.onclick = () => showScreen(b.dataset.nav));
 
+    $('quickConnectBtn').onclick = () => connectChip('all');
+    $('quickDiagnoseBtn').onclick = () => { $('connectOverlay').hidden = false; updateEnvPanel(); };
     $('scanBtn').onclick = () => connectChip('filtered');
     $('scanAllBtn').onclick = () => connectChip('all');
     $('reconnectBtn').onclick = () => connectChip('last');
