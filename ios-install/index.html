@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <title>Instalar Relé Control en iPhone</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #131d31;
+      --card2: #18243d;
+      --text: #e8eefc;
+      --muted: #9fb0cc;
+      --line: #243754;
+      --accent: #35c2d6;
+      --accent2: #f0c35a;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --ok: #22c55e;
+      --radius: 18px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(1200px 600px at 50% -10%, #16294a 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px 16px 48px;
+    }
+    .wrap { max-width: 760px; margin: 0 auto; }
+    .hero {
+      text-align: center;
+      padding: 28px 20px;
+      background: linear-gradient(180deg, rgba(53,194,214,.12), rgba(240,195,90,.04));
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      margin-bottom: 16px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: rgba(53,194,214,.12);
+      border: 1px solid rgba(53,194,214,.28);
+      padding: 6px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0 0 8px; font-size: clamp(28px, 6vw, 42px); line-height: 1.1; }
+    .sub { color: var(--muted); margin: 0; font-size: 16px; line-height: 1.5; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-top: 16px;
+    }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    p, li { color: var(--muted); line-height: 1.6; }
+    ul, ol { margin: 0; padding-left: 20px; }
+    li + li { margin-top: 8px; }
+    .install {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: stretch;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 17px;
+      padding: 16px 20px;
+      border-radius: 14px;
+      border: 1px solid transparent;
+      transition: transform .08s ease, opacity .15s ease;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      color: #071018;
+      background: linear-gradient(135deg, var(--accent), #7ddce8);
+      box-shadow: 0 10px 30px rgba(53,194,214,.25);
+    }
+    .btn-secondary {
+      color: var(--text);
+      background: var(--card2);
+      border-color: var(--line);
+    }
+    .note {
+      font-size: 14px;
+      color: var(--muted);
+      background: rgba(245,158,11,.08);
+      border: 1px solid rgba(245,158,11,.25);
+      padding: 12px 14px;
+      border-radius: 12px;
+    }
+    .note strong { color: #ffd38a; }
+    .danger {
+      background: rgba(239,68,68,.08);
+      border-color: rgba(239,68,68,.25);
+    }
+    .danger strong { color: #fca5a5; }
+    code, .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.92em;
+      background: rgba(255,255,255,.06);
+      padding: .15em .4em;
+      border-radius: 6px;
+      color: #d7e7ff;
+      word-break: break-word;
+    }
+    .path {
+      display: block;
+      padding: 12px;
+      margin-top: 8px;
+      background: #0a1324;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      font-size: 13px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+    }
+    .grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
+    @media (min-width: 720px) { .grid { grid-template-columns: 1fr 1fr; } }
+    .small { font-size: 13px; color: var(--muted); margin-top: 10px; }
+    a.inline { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="badge">Instalación OTA · iOS</div>
+      <h1>Relé Control</h1>
+      <p class="sub">Página de instalación directa para iPhone mediante <span class="mono">itms-services</span>. Funciona solo cuando subas un IPA firmado y configures el manifiesto.</p>
+    </div>
+
+    <div class="card install">
+      <h2>Instalar</h2>
+      <!-- Cambia la URL del manifest si tu GitHub Pages usa otra ruta -->
+      <a class="btn btn-primary" id="installBtn" href="itms-services://?action=download-manifest&amp;url=https://gabrielrodriguezgonzalez.github.io/RelayControl-PWA/ios-install/manifest.plist">
+        Instalar Relé Control
+      </a>
+      <a class="btn btn-secondary" href="../index.html">Abrir versión web (PWA)</a>
+      <div class="note danger">
+        <strong>Importante:</strong> este botón solo instalará la app si <code>manifest.plist</code> apunta a un <strong>IPA firmado válido</strong> (Ad Hoc con tu UDID registrado, o Enterprise interno). Un Apple ID gratuito no sirve para distribución OTA.
+      </div>
+      <div class="small">Abre esta página desde <strong>Safari en el iPhone</strong>. Si no pasa nada, revisa que el IPA y el manifest sean accesibles por HTTPS.</div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Qué debes hacer cuando tengas el IPA</h2>
+        <ol>
+          <li>Firma el IPA para distribución (Ad Hoc o Enterprise) con el <code>bundle id</code> <code>com.antigem.relaycontrol</code>.</li>
+          <li>Sube el IPA a una URL HTTPS directa. Puedes usar un <strong>GitHub Release</strong> o almacenamiento externo.</li>
+          <li>Edita <code>ios-install/manifest.plist</code> y reemplaza la URL del IPA.</li>
+          <li>Si cambia la versión, actualiza <code>bundle-version</code> y <code>title</code> en el manifest.</li>
+          <li>Activa GitHub Pages en el repo (<em>Settings &gt; Pages</em>) y abre esta página desde Safari en el iPhone.</li>
+        </ol>
+      </div>
+
+      <div class="card">
+        <h2>Requisitos</h2>
+        <ul>
+          <li><strong>IPA firmado:</strong> Ad Hoc requiere el UDID del iPhone en el perfil; Enterprise requiere confiar el certificado en Ajustes.</li>
+          <li><strong>HTTPS:</strong> el manifest y el IPA deben servirse por HTTPS.</li>
+          <li><strong>Safari:</strong> abre el enlace <code>itms-services</code> desde Safari en iOS.</li>
+          <li><strong>Tamaño:</strong> GitHub no es ideal para binarios grandes; para IPA grandes usa Releases u otro hosting HTTPS.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Archivos de esta instalación</h2>
+      <p>Esta carpeta contiene lo necesario para la página de instalación OTA:</p>
+      <div class="path">ios-install/
+├── index.html        # Esta página
+├── manifest.plist    # Manifiesto que iOS descarga al pulsar Instalar
+└── README.md         # Instrucciones rápidas</div>
+      <p>El manifiesto actual apunta a esta URL de ejemplo (cámbiala por tu IPA real):</p>
+      <div class="path">https://github.com/gabrielrodriguezgonzalez/RelayControl-PWA/releases/download/v1.0.0/RelayControl.ipa</div>
+    </div>
+
+    <div class="card">
+      <h2>Notas</h2>
+      <ul>
+        <li>Esto <strong>no</strong> es un perfil <code>.mobileconfig</code>; instala una app mediante manifiesto OTA.</li>
+        <li>No reemplaza a TestFlight: no gestiona testers ni el ciclo beta oficial de Apple.</li>
+        <li>Si ves "No se puede instalar", normalmente es firma/provisioning, URL no accesible, bundle id incorrecto o UDID no incluido.</li>
+      </ul>
+    </div>
+  </div>
+</body>
+</html>
