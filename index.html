@@ -11,7 +11,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link rel="stylesheet" href="styles.css?v=6">
   <title>Relé Control</title>
 </head>
 <body>
@@ -25,22 +25,6 @@
           <span id="statusText">Sin conectar</span>
         </div>
       </div>
-      <div class="menu-wrap">
-        <button class="icon-btn" id="menuBtn" aria-label="Más opciones" aria-expanded="false">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
-        </button>
-        <div class="dropdown" id="dropdown" hidden>
-          <button data-action="connect">
-            <span class="mi">bluetooth</span> Bluetooth / Conectar
-          </button>
-          <button data-action="edit">
-            <span class="mi" id="editMenuIcon">edit</span> <span id="editMenuLabel">Editar botones</span>
-          </button>
-          <button data-action="voice"><span class="mi">mic</span> Comandos de voz</button>
-          <button data-action="schedules"><span class="mi">schedule</span> Horarios</button>
-          <button data-action="settings"><span class="mi">settings</span> Ajustes</button>
-        </div>
-      </div>
     </header>
 
     <div class="app-banner" id="appBanner" hidden></div>
@@ -49,8 +33,12 @@
     <main class="screen" id="screen-panel">
       <div class="section-head">
         <span id="outputCount">3 salidas</span>
-        <span class="hint" id="editHint" hidden>Toca un botón para editarlo o usa «Añadir salida».</span>
+        <div class="head-actions">
+          <button class="btn small primary" id="panelConnectBtn"><span class="mi">bluetooth</span><span>Conectar</span></button>
+          <button class="btn small" id="panelEditBtn"><span class="mi" id="panelEditIcon">edit</span><span id="panelEditLabel">Editar</span></button>
+        </div>
       </div>
+      <p class="hint block-hint" id="editHint" hidden>Toca un botón para editarlo o usa «Añadir salida».</p>
       <section class="card wide quick-connect" id="quickConnectCard">
         <div>
           <strong>Conectar chip Bluetooth</strong>
@@ -106,6 +94,14 @@
     <main class="screen" id="screen-settings" hidden>
       <div class="card wide">
         <h2>Ajustes</h2>
+        <label class="field"><span>Tipo de conexión</span>
+          <select id="transportSel">
+            <option value="BLE">BLE / Bluetooth Low Energy (ELK-BLEDOM)</option>
+            <option value="SPP">Bluetooth clásico SPP (Web Serial, escritorio)</option>
+          </select>
+        </label>
+        <p class="muted small" id="transportHint"></p>
+
         <label class="field"><span>Protocolo</span>
           <select id="driverSel">
             <option value="LOTUS_7E">Lotus Lantern / ELK (7E…EF)</option>
@@ -113,10 +109,59 @@
             <option value="RAW">Comandos personalizados (RAW)</option>
           </select>
         </label>
-        <label class="field"><span>Servicio BLE (UUID)</span><input id="serviceUuid" type="text"></label>
-        <label class="field"><span>Característica de escritura (UUID)</span><input id="writeUuid" type="text"></label>
+        <p class="muted small" id="driverHint"></p>
+
+        <div id="bleFields">
+          <label class="field"><span>Servicio BLE (UUID)</span><input id="serviceUuid" type="text"></label>
+          <label class="field"><span>Característica de escritura (UUID)</span><input id="writeUuid" type="text"></label>
+          <label class="field"><span>Tipo de escritura BLE</span>
+            <select id="writeTypeSel">
+              <option value="AUTO">Automático (sin respuesta si se puede)</option>
+              <option value="WITHOUT_RESPONSE">Sin respuesta (más rápido)</option>
+              <option value="WITH_RESPONSE">Con respuesta (más compatible)</option>
+            </select>
+          </label>
+        </div>
+
+        <div id="serialFields" hidden>
+          <label class="field"><span>Velocidad del puerto (baudios)</span><input id="serialBaud" type="number" min="1200" step="1200"></label>
+        </div>
+
+        <div id="protocolTests">
+          <h3>Pruebas rápidas</h3>
+          <p class="muted small">Envía tramas reales del protocolo elegido. Necesita el chip conectado.</p>
+          <div class="row gap">
+            <button class="btn small" data-test-channel="0">Canal 1 (R)</button>
+            <button class="btn small" data-test-channel="1">Canal 2 (G)</button>
+            <button class="btn small" data-test-channel="2">Canal 3 (B)</button>
+          </div>
+          <div class="row gap">
+            <button class="btn small primary" id="powerOnBtn">Encender chip</button>
+            <button class="btn small" id="powerOffBtn">Apagar chip</button>
+          </div>
+        </div>
+
+        <div id="rawFields">
+          <h3>Comandos RAW</h3>
+          <label class="field"><span>Formato del comando</span>
+            <select id="formatSel">
+              <option value="AUTO">Automático (detecta hexadecimal)</option>
+              <option value="TEXT">Texto</option>
+              <option value="HEX">Hexadecimal</option>
+            </select>
+          </label>
+          <label class="field"><span>Fin de línea</span>
+            <select id="lineEndingSel">
+              <option value="NONE">Sin salto</option>
+              <option value="CR">CR (\r)</option>
+              <option value="LF">LF (\n)</option>
+              <option value="CRLF">CRLF (\r\n)</option>
+            </select>
+          </label>
+        </div>
+
         <label class="switch-row"><span><strong>Modo demo</strong><small>Prueba la interfaz sin chip</small></span><input type="checkbox" id="demoMode"></label>
-        <label class="switch-row"><span><strong>Auto-conectar</strong><small>Reconecta el último chip al abrir</small></span><input type="checkbox" id="autoConnect"></label>
+        <label class="switch-row"><span><strong>Auto-conectar</strong><small>Reconecta el último chip permitido al abrir</small></span><input type="checkbox" id="autoConnect"></label>
         <label class="switch-row"><span><strong>Escucha de voz continua</strong><small>Requiere permiso de micrófono</small></span><input type="checkbox" id="voiceAutoListenSettings"></label>
         <div class="row gap">
           <button class="btn" id="forgetBtn">Olvidar chip</button>
@@ -125,6 +170,7 @@
         <div class="logbox">
           <div><span class="muted">Último evento:</span> <span id="lastEvent">Listo para empezar</span></div>
           <div><span class="muted">Última trama:</span> <code id="lastFrame">—</code></div>
+          <div class="log-list" id="eventLog"></div>
         </div>
         <p class="muted small">Los horarios, botones y ajustes se guardan en este dispositivo (localStorage). Para instalar la PWA usa el menú del navegador → «Añadir a pantalla de inicio».</p>
       </div>
@@ -162,7 +208,7 @@
       <button class="btn block" id="reconnectBtn">Reconectar último</button>
       <div class="list" id="deviceList"></div>
       <p class="muted small"><strong>El primer permiso de Bluetooth es el selector de dispositivos de Chrome</strong>: no hay un diálogo aparte. Si no aparece, pulsa <strong>Ver todos (permiso)</strong>. Necesita HTTPS o localhost, Bluetooth encendido y un toque del usuario. Si el chip está emparejado en los Ajustes de Bluetooth de Android, pulsa «Olvidar» allí y desconéctalo de la app nativa.</p>
-      <p class="muted small">Esta PWA controla el chip por <strong>BLE (Web Bluetooth)</strong>. Los navegadores no permiten escanear ni conectarse a Wi-Fi directamente: un módulo Wi-Fi necesitaría una API HTTP/WebSocket propia.</p>
+      <p class="muted small">Esta PWA controla el chip por <strong>BLE (Web Bluetooth)</strong>. En escritorio Chromium también puedes usar <strong>SPP por Web Serial</strong> desde Ajustes → Tipo de conexión. Los navegadores no permiten escanear ni conectarse a Wi-Fi directamente: un módulo Wi-Fi necesitaría una API HTTP/WebSocket propia.</p>
       <button class="btn block" id="closeConnectBtn">Cerrar</button>
     </div>
   </div>
@@ -227,6 +273,6 @@
 
   <div class="toast" id="toast" hidden></div>
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

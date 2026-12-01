@@ -1,10 +1,21 @@
 /* Relé Control — PWA para ELK-BLEDOM (3 canales RGB como relés).
-   Protocolo: 7E 07 05 03 RR GG BB 10 EF  (FF = ON, 00 = OFF) */
+   Protocolos portados de la APK nativa:
+   - LOTUS_7E: 7E 07 05 03 RR GG BB 10 EF · encendido 7E 04 04 01 00 01 FF 00 EF
+   - TRIONES_56: 56 RR GG BB 00 F0 AA · encendido CC 23 33 / apagado CC 24 33
+   - RAW: comandos de texto o hexadecimales con fin de línea opcional
+   Conexión: BLE (Web Bluetooth) y SPP por Web Serial en escritorio Chromium. */
 (() => {
   'use strict';
 
   const SERVICE_UUID = '0000fff0-0000-1000-8000-00805f9b34fb';
   const WRITE_UUID   = '0000fff3-0000-1000-8000-00805f9b34fb';
+  const TRIONES_SERVICE_UUID = '0000ffd5-0000-1000-8000-00805f9b34fb';
+  const TRIONES_WRITE_UUID   = '0000ffd9-0000-1000-8000-00805f9b34fb';
+  const PROTOCOLS = {
+    LOTUS_7E:   { service: SERVICE_UUID,        write: WRITE_UUID },
+    TRIONES_56: { service: TRIONES_SERVICE_UUID, write: TRIONES_WRITE_UUID },
+    RAW: null
+  };
   const CH = 3;
   const KEY = 'relayControlPwa.v1';
 
@@ -59,6 +70,22 @@
   const colorOf = hex => /^#[0-9a-f]{6}$/i.test(hex || '') ? hex : '#CDA161';
 
   /* ---------------- Estado ---------------- */
+  const defaultSettings = () => ({
+    transport:'BLE',
+    driver:'LOTUS_7E',
+    serviceUuid:SERVICE_UUID,
+    writeUuid:WRITE_UUID,
+    writeType:'AUTO',
+    format:'AUTO',
+    lineEnding:'NONE',
+    serialBaud:9600,
+    demoMode:false,
+    autoConnect:true,
+    voiceAutoListen:false,
+    lastId:'',
+    lastName:''
+  });
+
   const defaults = () => ({
     buttons: [
       { id: uid(), name:'Luz del cuarto 1', voiceName:'luz del cuarto 1', icon:'light', colorHex:'#CDA161', shape:'ROUNDED', channel:0, mode:'LATCH', pulseMs:400, autoOffSeconds:0, onCommand:'1', offCommand:'0', isOn:false },
@@ -66,7 +93,7 @@
       { id: uid(), name:'Bomba de agua', voiceName:'bomba de agua', icon:'water', colorHex:'#B89A83', shape:'ROUNDED', channel:2, mode:'LATCH', pulseMs:400, autoOffSeconds:0, onCommand:'1', offCommand:'0', isOn:false }
     ],
     schedules: [],
-    settings: { driver:'LOTUS_7E', serviceUuid:SERVICE_UUID, writeUuid:WRITE_UUID, demoMode:false, autoConnect:true, voiceAutoListen:false, lastId:'', lastName:'' },
+    settings: defaultSettings(),
     channels: [0,0,0]
   });
 
@@ -75,26 +102,40 @@
     const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
     state = saved && saved.buttons ? saved : defaults();
   } catch (e) { state = defaults(); }
+  state.settings = Object.assign(defaultSettings(), state.settings || {});
+  // Migración: versiones anteriores no cambiaban los UUID al elegir Triones.
+  if (state.settings.driver === 'TRIONES_56' &&
+      state.settings.serviceUuid === SERVICE_UUID && state.settings.writeUuid === WRITE_UUID) {
+    state.settings.serviceUuid = TRIONES_SERVICE_UUID;
+    state.settings.writeUuid = TRIONES_WRITE_UUID;
+  }
   state.channels = Array.isArray(state.channels) && state.channels.length === CH ? state.channels : [0,0,0];
   state.buttons.forEach(b => { b.isOn = false; });
 
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
   let lastEvent = 'Listo para empezar', lastFrame = '—';
+  let loggedEvent = '', eventLog = [];
+
+  function logEvent(message) { lastEvent = message; renderLog(); }
 
   /* ---------------- Bluetooth ---------------- */
   let device = null, server = null, characteristic = null;
+  let serialPort = null, serialWriter = null;
   let connecting = false, connected = false;
   let knownDevices = [];
   const demo = () => !!state.settings.demoMode;
+  const isSerial = () => state.settings.transport === 'SPP';
 
   const KNOWN_SERVICES = [
     SERVICE_UUID,
+    TRIONES_SERVICE_UUID,
     '0000ffe0-0000-1000-8000-00805f9b34fb',
     '0000ffe5-0000-1000-8000-00805f9b34fb',
     '0000ff00-0000-1000-8000-00805f9b34fb',
-    '0000fff0-0000-1000-8000-00805f9b34fb'
+    '0000fff0-0000-1000-8000-00805f9b34fb',
+    '0000ffd5-0000-1000-8000-00805f9b34fb'
   ];
-  const NAME_PREFIXES = ['ELK-BLEDOM', 'ELK', 'LEDnet', 'Triones', 'HappyLighting', 'LEDBLE', 'BLEDOM'];
+  const NAME_PREFIXES = ['ELK-BLEDOM', 'ELK', 'LEDnet', 'Triones', 'HappyLighting', 'LEDBLE', 'BLEDOM', 'MELK'];
   const isUuid = v => /^(?:[0-9a-f]{4}|[0-9a-f]{8}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.test(String(v || '').trim());
   const knownServices = () => [...new Set([state.settings.serviceUuid, ...KNOWN_SERVICES].filter(isUuid).map(v => String(v).toLowerCase()))];
 
@@ -128,8 +169,9 @@
     const browser = browserInfo();
     const secure = window.isSecureContext === true && location.protocol !== 'file:';
     const api = !!navigator.bluetooth;
+    const serial = !!navigator.serial;
     const framed = window.self !== window.top;
-    return { ...browser, secure, api, framed };
+    return { ...browser, secure, api, serial, framed };
   }
 
   function environmentHint(b, secure, api, adapter) {
@@ -153,7 +195,7 @@
     bar.textContent = '';
     const env = environmentInfo();
     if (!env.secure) {
-      bar.append(document.createTextNode('Web Bluetooth está bloqueado: necesitas HTTPS o localhost. '));
+      bar.append(document.createTextNode('La conexión con el chip está bloqueada: necesitas HTTPS o localhost. '));
       const host = location.hostname;
       const isIp = /^[\d.]+$/.test(host) || host.indexOf(':') !== -1;
       if (location.protocol === 'http:' && !isIp && (location.port === '' || location.port === '80')) {
@@ -166,6 +208,9 @@
       } else {
         bar.append(document.createTextNode('Usa la URL HTTPS del hosting o ejecuta serve.sh y abre http://localhost:8080.'));
       }
+    } else if (isSerial()) {
+      if (!env.serial) bar.append(document.createTextNode('Este navegador no expone Web Serial. El modo SPP solo funciona en Chrome/Edge de escritorio; en Android usa BLE.'));
+      else return;
     } else if (!env.api) {
       if (env.webview) bar.append(document.createTextNode('Estás en un navegador integrado (WebView), que no soporta Web Bluetooth. Abre la URL en Chrome, Edge o Samsung Internet.'));
       else if (env.iOS && !env.iosAlt) bar.append(document.createTextNode('En iPhone/iPad no existe Web Bluetooth (Safari y Chrome usan WebKit). Usa Bluefy o WebBLE, o un Android.'));
@@ -183,6 +228,8 @@
     const b = browserInfo();
     const secure = window.isSecureContext === true && location.protocol !== 'file:';
     const api = !!navigator.bluetooth;
+    const serialApi = !!navigator.serial;
+    const transport = state.settings.transport;
     const framed = window.self !== window.top;
     let adapter = null;
     let btPermission = '';
@@ -201,14 +248,19 @@
 
     const rows = [
       [secure ? 'ok' : 'err', secure ? 'Contexto seguro' : 'Contexto NO seguro',
-        secure ? (location.protocol === 'https:' ? 'HTTPS activo' : 'localhost / 127.0.0.1') : 'Web Bluetooth exige HTTPS o localhost (no sirve abrir el archivo directamente).'],
-      [api ? 'ok' : 'err', api ? 'Web Bluetooth disponible' : 'Web Bluetooth no disponible',
-        api ? 'La API del navegador está activa. El permiso real se pide al pulsar «Buscar chip» o «Ver todos».' : 'Este navegador no soporta la API o la bloquea.'],
-      [adapter === true ? 'ok' : 'warn',
-        adapter === true ? 'Adaptador Bluetooth presente' : 'Adaptador: dato no fiable',
-        adapter === true ? 'Comprueba que el Bluetooth del móvil esté encendido.' : 'Android y Windows pueden devolver un falso negativo aunque el Bluetooth funcione. Pulsa «Buscar chip» para comprobarlo de verdad.']
+        secure ? (location.protocol === 'https:' ? 'HTTPS activo' : 'localhost / 127.0.0.1') : 'Web Bluetooth y Web Serial exigen HTTPS o localhost (no sirve abrir el archivo directamente).']
     ];
-    if (btPermission) rows.push([btPermission === 'denied' ? 'err' : 'ok', 'Permiso Bluetooth del sitio: ' + btPermission,
+    if (transport === 'SPP') {
+      rows.push([serialApi ? 'ok' : 'err', serialApi ? 'Web Serial disponible (SPP)' : 'Web Serial no disponible',
+        serialApi ? 'Selecciona el puerto serie del módulo Bluetooth clásico (HC-05/HC-06 emparejado).' : 'En Android no existe Web Serial: usa BLE o la app nativa. Web Serial funciona en Chrome/Edge de escritorio.']);
+    } else {
+      rows.push([api ? 'ok' : 'err', api ? 'Web Bluetooth disponible' : 'Web Bluetooth no disponible',
+        api ? 'La API del navegador está activa. El permiso real se pide al pulsar «Buscar chip» o «Ver todos».' : 'Este navegador no soporta la API o la bloquea.']);
+      rows.push([adapter === true ? 'ok' : 'warn',
+        adapter === true ? 'Adaptador Bluetooth presente' : 'Adaptador: dato no fiable',
+        adapter === true ? 'Comprueba que el Bluetooth del móvil esté encendido.' : 'Android y Windows pueden devolver un falso negativo aunque el Bluetooth funcione. Pulsa «Buscar chip» para comprobarlo de verdad.']);
+    }
+    if (btPermission && transport !== 'SPP') rows.push([btPermission === 'denied' ? 'err' : 'ok', 'Permiso Bluetooth del sitio: ' + btPermission,
       btPermission === 'denied' ? 'Restablécelo en el candado de la barra de direcciones → Permisos.' : 'Chrome pedirá elegir el dispositivo al buscar.']);
     if (micPermission) rows.push([micPermission === 'denied' ? 'warn' : 'ok', 'Micrófono (solo voz): ' + micPermission,
       micPermission === 'denied' ? 'La voz no funcionará hasta permitirlo; el Bluetooth no se ve afectado.' : 'Permiso de micrófono para los comandos de voz.']);
@@ -228,7 +280,8 @@
     const summary = $('envSummary');
     summary.textContent = bad ? bad + (bad === 1 ? ' problema' : ' problemas') : warn ? 'Revisar' : 'Todo listo';
     summary.className = 'env-badge ' + (bad ? 'err' : warn ? 'warn' : 'ok');
-    $('envHint').innerHTML = environmentHint(b, secure, api, adapter);
+    $('envHint').innerHTML = environmentHint(b, secure, api, adapter) +
+      (transport === 'SPP' ? '<br><br><strong>Modo SPP:</strong> usa el puerto serie que crea el Bluetooth clásico al emparejar el módulo. En Android Chrome no está disponible; para el ELK-BLEDOM usa BLE.' : '');
     refreshKnownDevices();
   }
 
@@ -286,10 +339,22 @@
     for (let i = 0; i < s.length; i += 2) out.push(parseInt(s.slice(i, i + 2), 16));
     return out;
   }
+  function lineEndingBytes() {
+    switch (state.settings.lineEnding) {
+      case 'CR': return [13];
+      case 'LF': return [10];
+      case 'CRLF': return [13, 10];
+      default: return [];
+    }
+  }
   function parseCommand(text) {
     const s = String(text || '').trim();
-    if (/^[0-9a-fA-F\s]+$/.test(s) && s.replace(/\s/g, '').length % 2 === 0) return hexBytes(s.replace(/\s/g, ''));
-    return Array.from(new TextEncoder().encode(s));
+    const fmt = state.settings.format || 'AUTO';
+    const looksHex = /^[0-9a-fA-F\s]+$/.test(s) && s.replace(/\s/g, '').length % 2 === 0;
+    const core = fmt === 'HEX' || (fmt === 'AUTO' && looksHex)
+      ? hexBytes(s.replace(/[^0-9a-fA-F]/g, ''))
+      : Array.from(new TextEncoder().encode(s));
+    return core.concat(lineEndingBytes());
   }
 
   async function writeFrame(bytes) {
@@ -297,19 +362,38 @@
     lastFrame = bytes.map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ');
     renderLog();
     if (demo()) return true;
+    const data = new Uint8Array(bytes);
+    if (isSerial()) {
+      if (!serialWriter) { toast('Sin conexión SPP con el chip'); return false; }
+      try { await serialWriter.write(data); return true; }
+      catch (e) { toast('Error al escribir por serial: ' + (e.message || e)); return false; }
+    }
     if (!characteristic) { toast('Sin conexión con el chip'); return false; }
     try {
-      const data = new Uint8Array(bytes);
-      if (typeof characteristic.writeValueWithoutResponse === 'function') await characteristic.writeValueWithoutResponse(data);
-      else await characteristic.writeValue(data);
+      const pref = state.settings.writeType || 'AUTO';
+      if (pref === 'WITH_RESPONSE' && typeof characteristic.writeValueWithResponse === 'function') {
+        await characteristic.writeValueWithResponse(data);
+      } else if (pref === 'WITHOUT_RESPONSE' && typeof characteristic.writeValueWithoutResponse === 'function') {
+        await characteristic.writeValueWithoutResponse(data);
+      } else if (pref === 'AUTO' && typeof characteristic.writeValueWithoutResponse === 'function') {
+        await characteristic.writeValueWithoutResponse(data);
+      } else if (typeof characteristic.writeValueWithResponse === 'function') {
+        await characteristic.writeValueWithResponse(data);
+      } else if (typeof characteristic.writeValueWithoutResponse === 'function') {
+        await characteristic.writeValueWithoutResponse(data);
+      } else {
+        await characteristic.writeValue(data);
+      }
       return true;
     } catch (e) { toast('Error al escribir: ' + (e.message || e)); return false; }
   }
 
-  async function startSession(dev) {
+  async function startSession(dev, opts = {}) {
     device = dev;
     server = await device.gatt.connect();
-    await wait(600);
+    // Firmware Lotus/ELK necesita ~1 s tras conectar antes de leer servicios.
+    try { if (server.requestMtu) await server.requestMtu(63); } catch (e) {}
+    await wait(1000);
 
     let service = null, ch = null, usedService = '', lastError = null;
     const services = [...new Set([state.settings.serviceUuid, ...KNOWN_SERVICES].filter(isUuid))];
@@ -340,7 +424,6 @@
       s.serviceUuid = usedService;
       if (ch.uuid) s.writeUuid = ch.uuid;
     }
-    try { if (server.requestMtu) await server.requestMtu(63); } catch (e) {}
     s.lastId = device.id; s.lastName = device.name || s.lastName; save();
 
     connected = true; connecting = false;
@@ -351,29 +434,67 @@
       render();
     });
     setStatus('connected', 'Conectado a ' + (device.name || 'chip'));
-    lastEvent = 'Conectado a ' + (device.name || device.id);
-    const p = powerFrame(true); if (p) await writeFrame(p);
-    await wait(200);
-    const rgb = rgbFrame(...state.channels); if (rgb) await writeFrame(rgb);
-    lastEvent = 'Chip encendido y canales sincronizados';
+    logEvent('Conectado a ' + (device.name || device.id));
+    if (s.driver !== 'RAW') {
+      const p = powerFrame(true); if (p) await writeFrame(p);
+      await wait(200);
+      const rgb = rgbFrame(...state.channels); if (rgb) await writeFrame(rgb);
+      logEvent('Chip encendido y canales sincronizados');
+    }
     if (s.voiceAutoListen) startVoice(true);
     render();
     if (changed) toast('Servicio BLE detectado: ' + usedService);
-    toast('Conectado: ' + (device.name || 'chip'));
+    if (!opts.silent) toast('Conectado: ' + (device.name || 'chip'));
+  }
+
+  async function connectSerial() {
+    if (!navigator.serial) throw new Error('Web Serial no está disponible. En Android usa BLE; SPP solo funciona en Chrome/Edge de escritorio.');
+    const port = await navigator.serial.requestPort();
+    const baud = Math.max(1200, Number(state.settings.serialBaud) || 9600);
+    await port.open({ baudRate: baud });
+    serialPort = port;
+    serialWriter = port.writable.getWriter();
+    connected = true; connecting = false;
+    setStatus('connected', 'Conectado por SPP (serial)');
+    logEvent('Conectado por SPP a ' + baud + ' baudios');
+    if (state.settings.driver !== 'RAW') {
+      const p = powerFrame(true); if (p) await writeFrame(p);
+      await wait(200);
+      const rgb = rgbFrame(...state.channels); if (rgb) await writeFrame(rgb);
+      logEvent('Chip encendido y canales sincronizados');
+    }
+    if (state.settings.voiceAutoListen) startVoice(true);
+    render();
+    toast('Conectado por SPP');
   }
 
   function connectError(e) {
     const name = e && e.name;
+    const serial = isSerial();
     let msg = (e && e.message) || String(e);
-    if (name === 'NotFoundError') msg = 'No se seleccionó ningún chip o ninguno coincidió. Prueba «Ver todos (permiso)»; si está emparejado en Android, pulsa «Olvidar» y desconéctalo de la app nativa.';
-    else if (name === 'SecurityError') msg = 'Bluetooth bloqueado por este origen o por un iframe. Abre la app directamente en Chrome/Edge con HTTPS o localhost.';
-    else if (name === 'NotAllowedError') msg = 'Permiso Bluetooth denegado o falta el toque del usuario. Pulsa «Buscar chip» de nuevo y permite el dispositivo en el selector.';
-    else if (name === 'NetworkError') msg = 'No se pudo conectar: el chip está apagado, lejos o conectado a otra app.';
-    else if (name === 'InvalidStateError') msg = 'Bluetooth no disponible. Enciéndelo, concede «Dispositivos cercanos» a Chrome y desempareja el chip de Android.';
-    else if (name === 'NotSupportedError') msg = 'El chip no expone GATT o el navegador no lo soporta.';
-    else if (name === 'TypeError') msg = 'Opciones de Bluetooth no válidas. Revisa los UUID en Ajustes.';
+    if (name === 'NotFoundError') msg = serial
+      ? 'No se seleccionó ningún puerto serie. Conecta y empareja el módulo Bluetooth clásico en los ajustes del sistema y vuelve a intentarlo.'
+      : 'No se seleccionó ningún chip o ninguno coincidió. Prueba «Ver todos (permiso)»; si está emparejado en Android, pulsa «Olvidar» y desconéctalo de la app nativa.';
+    else if (name === 'SecurityError') msg = serial
+      ? 'Web Serial está bloqueado por este origen o por un iframe. Abre la app directamente en Chrome/Edge con HTTPS o localhost.'
+      : 'Bluetooth bloqueado por este origen o por un iframe. Abre la app directamente en Chrome/Edge con HTTPS o localhost.';
+    else if (name === 'NotAllowedError') msg = serial
+      ? 'Permiso de puerto serie denegado o falta el toque del usuario. Pulsa «Conectar» otra vez y elige el puerto.'
+      : 'Permiso Bluetooth denegado o falta el toque del usuario. Pulsa «Buscar chip» de nuevo y permite el dispositivo en el selector.';
+    else if (name === 'NetworkError') msg = serial
+      ? 'No se pudo abrir el puerto serie: puede estar en uso por otra app.'
+      : 'No se pudo conectar: el chip está apagado, lejos o conectado a otra app.';
+    else if (name === 'InvalidStateError') msg = serial
+      ? 'El puerto serie no está disponible o ya está abierto en otra pestaña/app.'
+      : 'Bluetooth no disponible. Enciéndelo, concede «Dispositivos cercanos» a Chrome y desempareja el chip de Android.';
+    else if (name === 'NotSupportedError') msg = serial
+      ? 'Web Serial no está disponible en este navegador. Usa Chrome/Edge de escritorio o BLE en Android.'
+      : 'El chip no expone GATT o el navegador no lo soporta.';
+    else if (name === 'TypeError') msg = serial
+      ? 'No se pudo abrir el puerto serie. Revisa la velocidad en Ajustes.'
+      : 'Opciones de Bluetooth no válidas. Revisa los UUID en Ajustes.';
     setStatus('error', 'Error: ' + msg);
-    lastEvent = 'Error Bluetooth: ' + msg;
+    logEvent('Error de conexión: ' + msg);
     toast('No se pudo conectar: ' + msg);
     render();
     updateEnvPanel();
@@ -384,12 +505,33 @@
     if (connecting || connected) return;
     if (demo()) { connected = true; setStatus('demo', 'Modo demo (sin chip)'); render(); return; }
     const env = environmentInfo();
-    if (!env.api || !env.secure) {
+    if (!env.secure) {
       $('connectOverlay').hidden = false;
       updateEnvPanel();
-      const msg = !env.secure
-        ? 'Web Bluetooth necesita HTTPS o localhost, no HTTP ni file://'
-        : 'Este navegador no soporta Web Bluetooth. Usa Chrome/Edge en Android';
+      const msg = 'La conexión necesita HTTPS o localhost, no HTTP ni file://';
+      setStatus('error', msg);
+      toast(msg);
+      return;
+    }
+    if (isSerial()) {
+      if (!env.serial) {
+        $('connectOverlay').hidden = false;
+        updateEnvPanel();
+        const msg = 'Web Serial no está disponible en este navegador. En Android usa BLE';
+        setStatus('error', msg);
+        toast(msg);
+        return;
+      }
+      connecting = true;
+      setStatus('connecting', 'Conectando por SPP…');
+      try { await connectSerial(); }
+      catch (e) { connecting = false; connectError(e); }
+      return;
+    }
+    if (!env.api) {
+      $('connectOverlay').hidden = false;
+      updateEnvPanel();
+      const msg = 'Este navegador no soporta Web Bluetooth. Usa Chrome/Edge en Android';
       setStatus('error', msg);
       toast(msg);
       return;
@@ -416,8 +558,28 @@
 
   function disconnectChip() {
     try { if (device && device.gatt.connected) device.gatt.disconnect(); } catch (e) {}
+    try { if (serialWriter) serialWriter.releaseLock(); } catch (e) {}
+    serialWriter = null;
+    try { if (serialPort) serialPort.close().catch(() => {}); } catch (e) {}
+    serialPort = null;
     characteristic = null; connected = false;
     setStatus('disconnected', 'Desconectado'); render();
+  }
+
+  async function attemptAutoReconnect() {
+    if (!state.settings.autoConnect || state.settings.transport !== 'BLE' ||
+        !window.isSecureContext || !navigator.bluetooth || !state.settings.lastId) return;
+    await refreshKnownDevices();
+    const dev = findRememberedDevice();
+    if (!dev || connected || connecting) return;
+    try {
+      connecting = true;
+      setStatus('connecting', 'Reconectando último chip…');
+      await startSession(dev, { silent: true });
+    } catch (e) {
+      connecting = false;
+      setStatus('disconnected', 'Sin conectar');
+    }
   }
 
   /* ---------------- Canales / botones ---------------- */
@@ -524,8 +686,10 @@
     $('editHint').hidden = !editing;
     const qc = $('quickConnectCard');
     if (qc) qc.hidden = connected || demo();
-    $('editMenuLabel').textContent = editing ? 'Terminar edición' : 'Editar botones';
-    $('editMenuIcon').innerHTML = svg(editing ? 'check' : 'edit');
+    const peLabel = $('panelEditLabel');
+    if (peLabel) peLabel.textContent = editing ? 'Terminar' : 'Editar';
+    const peIcon = $('panelEditIcon');
+    if (peIcon) peIcon.innerHTML = svg(editing ? 'check' : 'edit');
     renderSchedules();
     renderSettings();
     renderLog();
@@ -539,7 +703,19 @@
   }
   const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-  function renderLog() { $('lastEvent').textContent = lastEvent; $('lastFrame').textContent = lastFrame; }
+  function renderLog() {
+    $('lastEvent').textContent = lastEvent;
+    $('lastFrame').textContent = lastFrame;
+    if (lastEvent !== loggedEvent) {
+      loggedEvent = lastEvent;
+      eventLog.unshift({ t: new Date().toLocaleTimeString('es-ES', { hour12: false }), m: lastEvent });
+      if (eventLog.length > 30) eventLog.length = 30;
+    }
+    const box = $('eventLog');
+    if (box) box.innerHTML = eventLog.slice(0, 10).map(e =>
+      `<div class="log-line"><time>${escapeHtml(e.t)}</time><span>${escapeHtml(e.m)}</span></div>`
+    ).join('');
+  }
 
   function renderSchedules() {
     const list = $('scheduleList'); list.innerHTML = '';
@@ -559,13 +735,45 @@
 
   function renderSettings() {
     const s = state.settings;
+    $('transportSel').value = s.transport;
     $('driverSel').value = s.driver;
     $('serviceUuid').value = s.serviceUuid;
     $('writeUuid').value = s.writeUuid;
+    $('writeTypeSel').value = s.writeType;
+    $('formatSel').value = s.format;
+    $('lineEndingSel').value = s.lineEnding;
+    $('serialBaud').value = s.serialBaud;
     $('demoMode').checked = s.demoMode;
     $('autoConnect').checked = s.autoConnect;
     $('voiceAutoListen').checked = s.voiceAutoListen;
     $('voiceAutoListenSettings').checked = s.voiceAutoListen;
+    $('bleFields').hidden = s.transport === 'SPP';
+    $('serialFields').hidden = s.transport !== 'SPP';
+    $('protocolTests').hidden = s.driver === 'RAW';
+    $('transportHint').textContent = s.transport === 'SPP'
+      ? 'SPP usa Web Serial: solo Chrome/Edge de escritorio. El ELK-BLEDOM es BLE; SPP es para módulos HC-05/HC-06.'
+      : 'BLE usa Web Bluetooth y funciona en Chrome/Edge/Samsung Internet de Android. El ELK-BLEDOM/MELK es BLE.';
+    $('driverHint').textContent = s.driver === 'LOTUS_7E'
+      ? 'ELK-BLEDOM / MELK / Lotus Lantern: BLE FFF0/FFF3 y trama 7E 07 05 03 RR GG BB 10 EF.'
+      : s.driver === 'TRIONES_56'
+        ? 'HappyLighting / Triones: BLE FFD5/FFD9 y tramas 56 RR GG BB 00 F0 AA / CC 23 33 / CC 24 33.'
+        : 'Comandos personalizados: define la trama de encendido y apagado en cada botón.';
+  }
+
+  async function testChannel(index) {
+    const ok = await applyChannel(index, 255);
+    const msg = ok ? `Prueba: canal ${index + 1} encendido` : 'Error: sin conexión con el chip';
+    logEvent(msg);
+    toast(msg);
+  }
+
+  async function powerChip(on) {
+    const frame = powerFrame(on);
+    if (!frame) { toast('Este protocolo no tiene comando de encendido'); return; }
+    const ok = await writeFrame(frame);
+    const msg = ok ? (on ? 'Chip encendido' : 'Chip apagado') : 'Error: sin conexión con el chip';
+    logEvent(msg);
+    toast(msg);
   }
 
   /* ---------------- Navegación ---------------- */
@@ -573,7 +781,7 @@
     currentScreen = name;
     ['panel','voice','schedules','settings'].forEach(n => { $('screen-' + n).hidden = n !== name; });
     document.querySelectorAll('.bottomnav button').forEach(b => b.classList.toggle('active', b.dataset.nav === name));
-    $('dropdown').hidden = true;
+    checkEnvironmentBanner();
     window.scrollTo(0, 0);
   }
 
@@ -584,7 +792,6 @@
         'comandos de voz':'mic', 'horarios':'schedule', 'ajustes':'settings', 'panel':'home', 'voz':'mic' };
       el.innerHTML = svg(map[key] || key);
     });
-    $('menuBtn').innerHTML = svg('settings');
   }
 
   /* ---------------- Editor de botón ---------------- */
@@ -783,22 +990,17 @@
   }
 
   /* ---------------- Eventos ---------------- */
+  function toggleEditing() {
+    editing = !editing;
+    render();
+    toast(editing ? 'Modo edición activado' : 'Modo edición desactivado');
+  }
+
   function bind() {
-    $('menuBtn').onclick = () => { const d = $('dropdown'); d.hidden = !d.hidden; $('menuBtn').setAttribute('aria-expanded', String(!d.hidden)); };
-    document.addEventListener('click', e => {
-      if (!e.target.closest('.menu-wrap')) { $('dropdown').hidden = true; }
-    });
-    $('dropdown').addEventListener('click', e => {
-      const btn = e.target.closest('button[data-action]'); if (!btn) return;
-      const a = btn.dataset.action; $('dropdown').hidden = true;
-      if (a === 'connect') { $('connectOverlay').hidden = false; updateEnvPanel(); }
-      if (a === 'edit') { editing = !editing; render(); toast(editing ? 'Modo edición activado' : 'Modo edición desactivado'); }
-      if (a === 'voice') showScreen('voice');
-      if (a === 'schedules') showScreen('schedules');
-      if (a === 'settings') showScreen('settings');
-    });
     document.querySelectorAll('.bottomnav button').forEach(b => b.onclick = () => showScreen(b.dataset.nav));
 
+    $('panelConnectBtn').onclick = () => { $('connectOverlay').hidden = false; updateEnvPanel(); };
+    $('panelEditBtn').onclick = toggleEditing;
     $('quickConnectBtn').onclick = () => connectChip('all');
     $('quickDiagnoseBtn').onclick = () => { $('connectOverlay').hidden = false; updateEnvPanel(); };
     $('scanBtn').onclick = () => connectChip('filtered');
@@ -824,13 +1026,55 @@
     $('voiceTestBtn').onclick = () => { const v = $('voiceInput').value.trim(); if (v) handleVoice(v); };
     $('voiceInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('voiceTestBtn').click(); });
 
-    const bindSettings = (id, key) => { $(id).onchange = e => { state.settings[key] = e.target.value; save(); if (key === 'driver') { state.channels = [0,0,0]; state.buttons.forEach(b => b.isOn = false); render(); toast('Protocolo cambiado: ' + e.target.selectedOptions[0].text); } }; };
-    bindSettings('driverSel', 'driver');
-    bindSettings('serviceUuid', 'serviceUuid');
-    bindSettings('writeUuid', 'writeUuid');
-    ['demoMode','autoConnect'].forEach((id, i) => {
-      $(id).onchange = e => { state.settings[i === 0 ? 'demoMode' : 'autoConnect'] = e.target.checked; save(); if (i === 0 && e.target.checked) { disconnectChip(); setStatus('demo','Modo demo (sin chip)'); } render(); };
+    const bindValue = (id, key) => {
+      $(id).onchange = e => {
+        state.settings[key] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+        save(); renderSettings();
+      };
+    };
+    ['serviceUuid','writeUuid','writeTypeSel','formatSel','lineEndingSel','serialBaud'].forEach(id => {
+      const key = { serviceUuid:'serviceUuid', writeUuid:'writeUuid', writeTypeSel:'writeType',
+        formatSel:'format', lineEndingSel:'lineEnding', serialBaud:'serialBaud' }[id];
+      bindValue(id, key);
     });
+
+    $('transportSel').onchange = e => {
+      state.settings.transport = e.target.value;
+      save();
+      disconnectChip();
+      render();
+      checkEnvironmentBanner();
+      toast(e.target.value === 'SPP' ? 'Conexión SPP (Web Serial)' : 'Conexión BLE (Web Bluetooth)');
+    };
+
+    $('driverSel').onchange = e => {
+      const driver = e.target.value;
+      state.settings.driver = driver;
+      const p = PROTOCOLS[driver];
+      if (p) { state.settings.serviceUuid = p.service; state.settings.writeUuid = p.write; }
+      state.channels = [0,0,0];
+      state.buttons.forEach(b => b.isOn = false);
+      save();
+      logEvent('Protocolo cambiado: ' + e.target.selectedOptions[0].text);
+      render();
+      toast('Protocolo cambiado: ' + e.target.selectedOptions[0].text);
+    };
+
+    ['demoMode','autoConnect'].forEach((id, i) => {
+      $(id).onchange = e => {
+        state.settings[i === 0 ? 'demoMode' : 'autoConnect'] = e.target.checked;
+        save();
+        if (i === 0 && e.target.checked) { disconnectChip(); setStatus('demo','Modo demo (sin chip)'); }
+        render();
+      };
+    });
+
+    document.querySelectorAll('[data-test-channel]').forEach(btn => {
+      btn.onclick = () => testChannel(Number(btn.dataset.testChannel));
+    });
+    $('powerOnBtn').onclick = () => powerChip(true);
+    $('powerOffBtn').onclick = () => powerChip(false);
+
     $('forgetBtn').onclick = () => { state.settings.lastId = ''; state.settings.lastName = ''; save(); toast('Chip olvidado'); };
     $('resetBtn').onclick = () => { if (confirm('¿Restablecer botones, horarios y ajustes?')) { localStorage.removeItem(KEY); location.reload(); } };
 
@@ -854,10 +1098,12 @@
   render();
   checkEnvironmentBanner();
   const env = environmentInfo();
-  if (!env.secure) setStatus('error', 'Bluetooth requiere HTTPS o localhost');
-  else if (!env.api && env.webview) setStatus('error', 'Abre en Chrome o Edge (WebView sin Bluetooth)');
-  else if (!env.api && env.iOS && !env.iosAlt) setStatus('error', 'iPhone/iPad sin Bluetooth: usa Bluefy');
-  else if (!env.api) setStatus('error', 'Web Bluetooth no disponible en este navegador');
+  if (!env.secure) setStatus('error', 'La conexión requiere HTTPS o localhost');
+  else if (isSerial() && !env.serial) setStatus('error', 'Web Serial no disponible: usa BLE en Android');
+  else if (!isSerial() && !env.api && env.webview) setStatus('error', 'Abre en Chrome o Edge (WebView sin Bluetooth)');
+  else if (!isSerial() && !env.api && env.iOS && !env.iosAlt) setStatus('error', 'iPhone/iPad sin Bluetooth: usa Bluefy');
+  else if (!isSerial() && !env.api) setStatus('error', 'Web Bluetooth no disponible en este navegador');
   else if (state.settings.lastName) setStatus('disconnected', 'Último chip: ' + state.settings.lastName + ' · toca Conectar');
   else setStatus('disconnected', 'Sin conectar');
+  setTimeout(attemptAutoReconnect, 1200);
 })();
