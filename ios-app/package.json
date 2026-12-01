@@ -1,0 +1,20 @@
+{
+  "name": "relay-control-ios",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Wrapper iOS (Capacitor) para RelayControl-PWA. Requiere macOS + Xcode para compilar y subir a TestFlight.",
+  "scripts": {
+    "sync:web": "node scripts/sync-web.js",
+    "cap:sync": "npm run sync:web && npx cap sync ios",
+    "cap:open": "npx cap open ios",
+    "cap:add": "npx cap add ios"
+  },
+  "dependencies": {
+    "@capacitor-community/bluetooth-le": "^8.1.0",
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/ios": "^8.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.0.0"
+  }
+}

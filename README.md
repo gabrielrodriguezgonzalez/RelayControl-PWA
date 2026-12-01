@@ -88,6 +88,14 @@ Copia toda la carpeta a GitHub Pages, Netlify, Cloudflare Pages, etc. (HTTPS gra
 - **Modo demo** para probar sin chip.
 - **Registro de eventos** y última trama en Ajustes.
 
+## iOS / TestFlight
+
+Web Bluetooth no funciona en Safari/Chrome iOS por WebKit. Para iOS, el repo incluye un wrapper Capacitor en [`ios-app/`](ios-app/README.md) con un puente `navigator.bluetooth` → `@capacitor-community/bluetooth-le` (CoreBluetooth).
+
+- **No hay IPA precompilado en el repo** desde este entorno (Linux/Android, sin Xcode ni certificados Apple).
+- Para generar IPA/subir a TestFlight necesitas macOS + Xcode + cuenta Apple Developer, o ejecutar el workflow `.github/workflows/ios-testflight.yml` con secretos de firma/App Store Connect.
+- Ver instrucciones completas en [`ios-app/README.md`](ios-app/README.md).
+
 ## Limitaciones de una PWA (importante)
 
 | Función nativa | En PWA |
@@ -98,6 +106,6 @@ Copia toda la carpeta a GitHub Pages, Netlify, Cloudflare Pages, etc. (HTTPS gra
 | Reconectar por dirección MAC al abrir | ⚠️ Web Bluetooth no da la MAC; se usa el ID/nombre permitido y requiere un toque la primera vez |
 | Escaneo silencioso y auto-conexión al primer ELK-BLEDOM | ⚠️ El navegador muestra su selector la primera vez; después se reconecta el último dispositivo permitido |
 | Bluetooth clásico SPP (HC-05/HC-06) | ⚠️ Solo Chrome/Edge de escritorio con Web Serial; no en Android |
-| iOS / Safari | ❌ Web Bluetooth no está disponible (usa Chrome/Edge en Android) |
+| iOS / Safari / Chrome iOS | ❌ Web Bluetooth no existe en WebKit. Usa Bluefy/WebBLE, o la app iOS Capacitor/TestFlight de `ios-app/` |
 
 Para **background persistente y auto-arranque**, la app nativa sigue siendo la opción correcta.

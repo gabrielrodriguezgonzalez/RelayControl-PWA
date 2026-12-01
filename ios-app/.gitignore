@@ -1,0 +1,7 @@
+node_modules/
+web/
+ios/App/App/public/
+ios/App/Pods/
+ios/App/App.xcarchive
+*.ipa
+.DS_Store
